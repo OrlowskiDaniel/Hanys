@@ -80,6 +80,43 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
+  cadvisor:
+    # Per-container CPU, memory and network metrics. Pinned; re-run deploy/prometheus/verify.ps1 after upgrades.
+    image: ghcr.io/google/cadvisor:v0.60.6
+    container_name: hanys-cadvisor
+    restart: unless-stopped
+    command:
+      # Only Docker containers (plus the root cgroup), not every systemd slice on the host.
+      - --docker_only=true
+      # Collect as often as Prometheus scrapes. The 1s default costs CPU for data nobody reads.
+      - --housekeeping_interval=15s
+      # Only what the dashboard needs. Per-container disk usage walks every container's
+      # filesystem and is expensive, so it stays off.
+      - --enable_metrics=cpu,memory,network,oom_event
+      # Docker labels become Prometheus labels only when allow-listed, to keep series counts down.
+      - --store_container_labels=false
+      - --whitelisted_container_labels=com.docker.compose.project,com.docker.compose.service
+    volumes:
+      # cgroup statistics and container metadata.
+      - /:/rootfs:ro
+      - /sys:/sys:ro
+      - /var/lib/docker:/var/lib/docker:ro
+      # Container names, images and health come from the Docker and containerd APIs. Only these
+      # two sockets are mounted, not all of /var/run as upstream suggests.
+      # SECURITY: ":ro" stops the socket file being replaced, NOT API calls through it. Either
+      # socket is root-equivalent on the host. That's why cAdvisor is never published on a port,
+      # and why the public web app must never get these sockets.
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /run/containerd/containerd.sock:/run/containerd/containerd.sock:ro
+    devices:
+      # Kernel log, used to detect out-of-memory kills.
+      - /dev/kmsg
+    # Not published to the host: only Prometheus reaches it, over the Compose network.
+    expose:
+      - "8080"
+    security_opt:
+      - no-new-privileges:true
+
   grafana:
     image: grafana/grafana:latest
     container_name: hanys-grafana

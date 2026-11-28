@@ -136,6 +136,32 @@ docker run --rm -v ./prometheus:/work -w /work/tests --entrypoint promtool prom/
 
 Some collectors (for example `zfs`, `mdadm`, `bonding`, `rapl`) report `node_scrape_collector_success 0` when the hardware or kernel feature isn't there. That's expected, especially under Docker Desktop.
 
+### Container metrics (cAdvisor)
+
+cAdvisor (`ghcr.io/google/cadvisor:v0.60.6`) reports CPU, memory, network and health for every Docker container.
+- **No host port.** Only Prometheus reaches it, over the Compose network.
+- **Not `privileged`.** It runs with `no-new-privileges`.
+- **Lean collection.** It collects only Docker containers, every 15 s, and only the `cpu`, `memory`, `network` and `oom_event` metric groups. Per-container disk usage is off because measuring it is expensive.
+- **Short labels.** Prometheus renames the Compose labels to `compose_project` and `compose_service`. It drops the cgroup `id` label, which changes on every recreate.
+
+> **Security:** cAdvisor mounts the Docker and containerd sockets to read container names, images and health. `:ro` stops the socket file being replaced, but **not** API calls through it, so either socket is root-equivalent on the host. That's why cAdvisor is never published on a port, and why the public web app must never get these sockets.
+
+The recording rules are in `deploy/prometheus/rules/containers.yml`, with unit tests in `tests/containers.test.yml`. Every series is labelled with `name`, `image`, `compose_project` and `compose_service`.
+
+| Series | Meaning |
+|---|---|
+| `container:cpu_usage:cores` | Cores in use over the last minute. 1.0 is one full core, the same scale as `docker stats`, where 100% is one core. |
+| `container:memory_working_set:bytes` | Usage minus reclaimable file cache. This matches `docker stats` MEM USAGE, and it's what the OOM killer acts on. |
+| `container:memory_limit:bytes` | Only for containers that have a memory limit set |
+| `container:uptime:seconds` | Time since the container (re)started. A drop means it restarted. |
+| `container:health_state:value` | Docker health check: `1` healthy, `0` unhealthy or still starting, `-1` no health check |
+| `container:running:bool` | `1` while running, `0` within about 30 s of stopping |
+| `container:last_seen_age:seconds` | Seconds since last seen. A stopped container stays visible for 15 minutes, so the dashboard can show "stopped 3 minutes ago". |
+
+`verify.ps1` cross-checks these against Docker itself. It confirms the same set of running containers as `docker ps`, the same health as `docker inspect`, and memory within 10% (or 8 MiB) of `docker stats`.
+
+**Docker Desktop limitation:** out-of-memory kills (`container_oom_events_total`) aren't attributed under Docker Desktop. The kernel reports the OOM against a WSL cgroup path (`/wsl-user/…/docker/<id>`) that doesn't match the path cAdvisor knows the container by (`/docker/<id>`). On a plain Linux Docker host the paths match. That case hasn't been verified yet.
+
 ### 4. Configure Grafana
 
 Open http://localhost:3001 and sign in. On a fresh Grafana installation, the initial credentials are commonly `admin` / `admin`; change the password when prompted.

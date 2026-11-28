@@ -86,7 +86,7 @@ foreach ($target in $targets) {
 }
 #    Optional jobs (windows) only have targets when enabled, so require the mandatory ones explicitly.
 $jobs = @($targets | ForEach-Object { $_.labels.job } | Sort-Object -Unique)
-$missingJobs = @('prometheus', 'node' | Where-Object { $_ -notin $jobs })
+$missingJobs = @('prometheus', 'node', 'cadvisor' | Where-Object { $_ -notin $jobs })
 Write-Check 'Required jobs present' ($missingJobs.Count -eq 0) `
     $(if ($missingJobs.Count -eq 0) { "$($targets.Count) active ($($jobs -join ', '))" } else { "missing: $($missingJobs -join ', ')" })
 
@@ -158,7 +158,64 @@ if (Get-Command docker -ErrorAction SilentlyContinue) {
     }
 }
 
-# 9. Error handling: a malformed query must return a structured error, not a crash.
+# 9. Container metrics from cAdvisor, read through the recording rules in rules/containers.yml.
+function Get-RuleSeries([string] $Record) {
+    $series = @{}
+    foreach ($item in (Invoke-PrometheusApi ('/api/v1/query?query=' + [uri]::EscapeDataString($Record))).result) {
+        $series[$item.metric.name] = [double]::Parse($item.value[1], [Globalization.CultureInfo]::InvariantCulture)
+    }
+    return $series
+}
+
+$running = Get-RuleSeries 'container:running:bool == 1'
+$cpuByContainer = Get-RuleSeries 'container:cpu_usage:cores'
+$memoryByContainer = Get-RuleSeries 'container:memory_working_set:bytes'
+$healthByContainer = Get-RuleSeries 'container:health_state:value'
+
+$incomplete = @($running.Keys | Where-Object { -not $cpuByContainer.ContainsKey($_) -or -not $memoryByContainer.ContainsKey($_) })
+Write-Check 'Containers reported' ($running.Count -gt 0 -and $incomplete.Count -eq 0) `
+    $(if ($incomplete.Count -eq 0) { "$($running.Count) running, each with CPU and memory" } else { "missing CPU/memory: $($incomplete -join ', ')" })
+
+#    Cross-check against the Docker engine: same set of running containers, consistent
+#    health, and memory close to `docker stats` (both are usage minus inactive file cache).
+if (Get-Command docker -ErrorAction SilentlyContinue) {
+    $dockerRunning = @(docker ps --format '{{.Names}}' 2>$null | Where-Object { $_ })
+    if ($LASTEXITCODE -eq 0) {
+        $notSeen = @($dockerRunning | Where-Object { -not $running.ContainsKey($_) })
+        $notRunning = @($running.Keys | Where-Object { $_ -notin $dockerRunning })
+        Write-Check 'Matches docker ps' ($notSeen.Count -eq 0 -and $notRunning.Count -eq 0) `
+            $(if ($notSeen.Count + $notRunning.Count -eq 0) { "$($dockerRunning.Count) running containers" } `
+              else { "missing in Prometheus: $($notSeen -join ', ') / not running in Docker: $($notRunning -join ', ')" })
+
+        # Docker health: healthy=1, unhealthy or starting=0, no health check=-1.
+        $healthMap = @{ healthy = 1; unhealthy = 0; starting = 0; none = -1 }
+        $healthChecked = @($dockerRunning | Where-Object { $healthByContainer.ContainsKey($_) })
+        $healthMismatch = @($healthChecked | Where-Object {
+                $state = docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' $_ 2>$null
+                $healthMap[$state] -ne $healthByContainer[$_]
+            })
+        Write-Check 'Health matches Docker' ($healthChecked.Count -gt 0 -and $healthMismatch.Count -eq 0) `
+            $(if ($healthMismatch.Count -eq 0) { "$($healthChecked.Count) running containers checked" } else { "differs: $($healthMismatch -join ', ')" })
+
+        # Taken seconds apart, so allow 10% or 8 MiB, whichever is larger.
+        $stats = docker stats --no-stream --format '{{.Name}}|{{.MemUsage}}' 2>$null
+        $unit = @{ B = 1; KiB = 1KB; MiB = 1MB; GiB = 1GB; TiB = 1TB }
+        $memoryMismatch = @($stats | ForEach-Object {
+                $name, $usage = $_.Split('|')
+                if ($memoryByContainer.ContainsKey($name) -and $usage -match '^([\d.]+)\s*([KMGT]?i?B)') {
+                    $docker = [double]::Parse($Matches[1], [Globalization.CultureInfo]::InvariantCulture) * $unit[$Matches[2]]
+                    $tolerance = [math]::Max(0.10 * $docker, 8MB)
+                    if ([math]::Abs($memoryByContainer[$name] - $docker) -gt $tolerance) {
+                        '{0} ({1} vs docker {2})' -f $name, (Format-Bytes $memoryByContainer[$name]), (Format-Bytes $docker)
+                    }
+                }
+            })
+        Write-Check 'Memory matches docker stats' ($memoryMismatch.Count -eq 0) `
+            $(if ($memoryMismatch.Count -eq 0) { 'within 10% / 8 MiB for every container' } else { $memoryMismatch -join '; ' })
+    }
+}
+
+# 10. Error handling: a malformed query must return a structured error, not a crash.
 #    Prometheus answers a PromQL *parse* error with 400 and errorType "bad_data". (422 is
 #    reserved for errors while *executing* a valid query, so it is not expected here.)
 try {
