@@ -83,9 +83,11 @@ public sealed class ServiceNode
     }
 
     /// <summary>
-    /// Moves this node under <paramref name="parent"/>. Cycles are detected through the
-    /// parent's loaded ancestors, so load the ancestor chain before calling this.
+    /// Moves this node under <paramref name="parent"/>, rejecting moves that would create a cycle.
     /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// The parent's ancestor chain is not fully loaded, so a cycle could not be ruled out.
+    /// </exception>
     public void AttachTo(ServiceNode parent)
     {
         ArgumentNullException.ThrowIfNull(parent);
@@ -95,6 +97,14 @@ public sealed class ServiceNode
             if (ancestor.Id == Id)
             {
                 throw new DomainValidationException("A service node cannot be its own ancestor.");
+            }
+
+            // A foreign key without its navigation means the chain was cut off while loading.
+            // Refuse rather than risk missing a cycle further up.
+            if (ancestor.Parent is null && ancestor.ParentId is not null)
+            {
+                throw new InvalidOperationException(
+                    $"The ancestors of service node '{ancestor.Slug}' are not loaded, so the move cannot be validated.");
             }
         }
 

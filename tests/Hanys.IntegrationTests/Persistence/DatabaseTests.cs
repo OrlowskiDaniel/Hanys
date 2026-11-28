@@ -53,7 +53,7 @@ public sealed class DatabaseTests(PostgresFixture postgres) : IAsyncLifetime
         var now = DateTimeOffset.UtcNow;
         var node = TestData.Node("round-trip", now);
         node.ChangeStatus(ServiceStatus.Healthy);
-        var metric = TestData.Metric(node.Id, now, cpu: 42.5);
+        var metric = TestData.Metric(node.Id, now, cpu: 42.5, uptime: TimeSpan.FromMilliseconds(1500));
 
         var db = CreateDbContext();
         db.ServiceNodes.Add(node);

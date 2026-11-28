@@ -170,6 +170,18 @@ public sealed class ServiceNodeTests
     }
 
     [Fact]
+    public void AttachTo_refuses_when_ancestor_chain_is_incomplete()
+    {
+        // Simulates a node loaded from the database with ParentId set but Parent not loaded.
+        var grandparent = Node("grandparent");
+        var parent = Node("parent");
+        parent.AttachTo(grandparent);
+        typeof(ServiceNode).GetProperty(nameof(ServiceNode.Parent))!.SetValue(parent, null);
+
+        Assert.Throws<InvalidOperationException>(() => Node("child").AttachTo(parent));
+    }
+
+    [Fact]
     public void DetachFromParent_unlinks_both_sides()
     {
         var host = Node("host");
@@ -199,6 +211,14 @@ public sealed class ServerMetricTests
         Assert.Equal(nodeId, metric.ServiceNodeId);
         Assert.Equal(Now, metric.RecordedAtUtc);
         Assert.Equal(memory, metric.Memory);
+    }
+
+    [Fact]
+    public void Record_truncates_uptime_to_whole_seconds()
+    {
+        var metric = ServerMetric.Record(Guid.NewGuid(), Now, Percentage.Zero, ResourceUsage.Create(0, 0), ResourceUsage.Create(0, 0), TimeSpan.FromMilliseconds(1500));
+
+        Assert.Equal(TimeSpan.FromSeconds(1), metric.Uptime);
     }
 
     [Fact]

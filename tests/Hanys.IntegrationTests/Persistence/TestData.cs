@@ -21,12 +21,12 @@ internal static class TestData
             displayOrder,
             DateTimeOffset.UtcNow);
 
-    public static ServerMetric Metric(Guid nodeId, DateTimeOffset recordedAt, double cpu = 12.5) =>
+    public static ServerMetric Metric(Guid nodeId, DateTimeOffset recordedAt, double cpu = 12.5, TimeSpan? uptime = null) =>
         ServerMetric.Record(
             nodeId,
             recordedAt,
             Percentage.Create(cpu),
             ResourceUsage.Create(4 * GiB, 16 * GiB),
             ResourceUsage.Create(100 * GiB, 500 * GiB),
-            TimeSpan.FromHours(1));
+            uptime ?? TimeSpan.FromHours(1));
 }

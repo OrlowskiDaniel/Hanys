@@ -154,7 +154,7 @@ dotnet ef database update --project src/Hanys.Infrastructure --startup-project s
 ### Domain model
 
 - `Project`: a portfolio entry, with a unique slug and an ordering for display.
-- `ServiceNode`: a node in the homelab topology. Nodes form a tree, and the domain rejects cycles. You can't delete a node that still has children.
+- `ServiceNode`: a node in the homelab topology. Nodes form a tree. The repositories load the full ancestor chain, so the domain can reject cycles; it refuses a move it cannot verify. You can't delete a node that still has children.
 - `ServerMetric`: an immutable snapshot of CPU, memory, disk and uptime for one node. It's deleted together with its node.
 
 Entities are created through factory methods and changed through methods that enforce their rules. Invalid input throws `DomainValidationException`. The value objects are `Slug`, `Percentage` and `ResourceUsage`. Database check constraints back up the metric rules.

@@ -5,9 +5,13 @@ namespace Hanys.Application.Interfaces.Persistence;
 
 public interface IServiceNodeRepository
 {
-    /// <summary>Returns a tracked node with its parent and children loaded, or <see langword="null"/>.</summary>
+    /// <summary>
+    /// Returns a tracked node with its children and its full ancestor chain loaded, so
+    /// <see cref="ServiceNode.AttachTo"/> can rule out cycles. Returns <see langword="null"/> if not found.
+    /// </summary>
     Task<ServiceNode?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
 
+    /// <inheritdoc cref="GetByIdAsync"/>
     Task<ServiceNode?> GetBySlugAsync(Slug slug, CancellationToken cancellationToken = default);
 
     /// <summary>

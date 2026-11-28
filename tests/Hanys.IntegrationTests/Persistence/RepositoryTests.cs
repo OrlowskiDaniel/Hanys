@@ -1,5 +1,6 @@
 using Hanys.Application.Features.Metrics;
 using Hanys.Application.Interfaces.Persistence;
+using Hanys.Domain.Common;
 using Hanys.Domain.Entities;
 using Hanys.Domain.Enums;
 using Hanys.Infrastructure.Persistence;
@@ -98,6 +99,56 @@ public sealed class RepositoryTests(PostgresFixture postgres) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Reparenting_a_root_under_a_deep_descendant_is_rejected()
+    {
+        // Persisted chain root -> n1 -> n2 -> n3 -> leaf. It is deep enough that loading the
+        // leaf (with its parent) and the root (with its children) leaves a gap in the middle,
+        // unless the repository loads the whole ancestor chain.
+        var chain = Enumerable.Range(0, 5).Select(i => TestData.Node($"deep{i}")).ToList();
+        for (var i = 1; i < chain.Count; i++)
+        {
+            chain[i].AttachTo(chain[i - 1]);
+        }
+
+        var (repository, unitOfWork) = Resolve<IServiceNodeRepository>();
+        chain.ForEach(repository.Add);
+        await unitOfWork.SaveChangesAsync();
+
+        // Fresh scope: only what the repository loads is in memory.
+        var (reader, _) = Resolve<IServiceNodeRepository>();
+        var leaf = await reader.GetByIdAsync(chain[^1].Id);
+        var root = await reader.GetByIdAsync(chain[0].Id);
+
+        Assert.Equal(root!.Id, leaf!.Parent?.Parent?.Parent?.Parent?.Id);
+        Assert.Throws<DomainValidationException>(() => root.AttachTo(leaf));
+    }
+
+    [Fact]
+    public async Task Reparenting_within_the_tree_is_persisted()
+    {
+        var root = TestData.Node("move-root");
+        var first = TestData.Node("move-first");
+        var second = TestData.Node("move-second");
+        first.AttachTo(root);
+        second.AttachTo(root);
+
+        var (repository, unitOfWork) = Resolve<IServiceNodeRepository>();
+        repository.Add(root);
+        repository.Add(first);
+        repository.Add(second);
+        await unitOfWork.SaveChangesAsync();
+
+        var (mover, moverUnitOfWork) = Resolve<IServiceNodeRepository>();
+        var loadedSecond = await mover.GetByIdAsync(second.Id);
+        var loadedFirst = await mover.GetByIdAsync(first.Id);
+        loadedSecond!.AttachTo(loadedFirst!);
+        await moverUnitOfWork.SaveChangesAsync();
+
+        var verified = await Resolve<IServiceNodeRepository>().Repository.GetByIdAsync(second.Id);
+        Assert.Equal(first.Id, verified!.ParentId);
+    }
+
+    [Fact]
     public async Task Service_node_status_change_is_persisted()
     {
         var node = TestData.Node("status");
@@ -156,6 +207,23 @@ public sealed class RepositoryTests(PostgresFixture postgres) : IAsyncLifetime
         var remaining = await Resolve<IServerMetricRepository>().Repository
             .GetRangeAsync(node.Id, now.AddDays(-60), now.AddDays(1));
         Assert.Equal(now.AddDays(-1), Assert.Single(remaining).RecordedAtUtc);
+    }
+
+    [Fact]
+    public async Task Delete_recorded_before_never_exceeds_the_batch_size()
+    {
+        var node = await AddNodeAsync("batch");
+        var cutoff = DateTimeOffset.UtcNow.AddYears(-5);
+
+        var (repository, unitOfWork) = Resolve<IServerMetricRepository>();
+        repository.AddRange(Enumerable.Range(1, 5).Select(i => TestData.Metric(node.Id, cutoff.AddDays(-i))));
+        await unitOfWork.SaveChangesAsync();
+
+        var (deleter, _) = Resolve<IServerMetricRepository>();
+        Assert.Equal(2, await deleter.DeleteRecordedBeforeAsync(cutoff, batchSize: 2));
+        Assert.Equal(2, await deleter.DeleteRecordedBeforeAsync(cutoff, batchSize: 2));
+        Assert.Equal(1, await deleter.DeleteRecordedBeforeAsync(cutoff, batchSize: 2));
+        Assert.Equal(0, await deleter.DeleteRecordedBeforeAsync(cutoff, batchSize: 2));
     }
 
     private async Task<ServiceNode> AddNodeAsync(string name)

@@ -23,6 +23,7 @@ public sealed class ServerMetric
 
     public ResourceUsage Disk { get; private set; } = null!;
 
+    /// <summary>Uptime in whole seconds; <see cref="Record"/> truncates any fraction.</summary>
     public TimeSpan Uptime { get; private set; }
 
     public static ServerMetric Record(
@@ -48,7 +49,9 @@ public sealed class ServerMetric
             CpuUsage = cpuUsage,
             Memory = memory,
             Disk = disk,
-            Uptime = uptime
+            // Second precision is all uptime needs, and it is what gets stored.
+            // Normalizing here keeps the snapshot identical before and after persistence.
+            Uptime = TimeSpan.FromTicks(uptime.Ticks - (uptime.Ticks % TimeSpan.TicksPerSecond))
         };
     }
 }
