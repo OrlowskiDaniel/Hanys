@@ -1,0 +1,86 @@
+{
+  "status": "success",
+  "data": {
+    "resultType": "vector",
+    "result": [
+      {
+        "metric": {
+          "__name__": "instance:node_memory_used:bytes",
+          "host": "docker-host",
+          "instance": "node-exporter:9100",
+          "job": "node"
+        },
+        "value": [
+          1795909189.328,
+          "1663131648"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "instance:node_memory_total:bytes",
+          "host": "docker-host",
+          "instance": "node-exporter:9100",
+          "job": "node"
+        },
+        "value": [
+          1795909189.328,
+          "16728838144"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "instance:node_disk_primary_total:bytes",
+          "device": "/dev/sde",
+          "fstype": "ext4",
+          "host": "docker-host",
+          "instance": "node-exporter:9100",
+          "job": "node",
+          "mountpoint": "/mnt/docker-desktop-disk"
+        },
+        "value": [
+          1795909189.328,
+          "1081101176832"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "instance:node_disk_primary_used:bytes",
+          "device": "/dev/sde",
+          "fstype": "ext4",
+          "host": "docker-host",
+          "instance": "node-exporter:9100",
+          "job": "node",
+          "mountpoint": "/mnt/docker-desktop-disk"
+        },
+        "value": [
+          1795909189.328,
+          "82256650240"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "instance:node_uptime:seconds",
+          "host": "docker-host",
+          "instance": "node-exporter:9100",
+          "job": "node"
+        },
+        "value": [
+          1795909189.328,
+          "14683.96700000763"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "instance:node_cpu_utilisation:ratio",
+          "host": "docker-host",
+          "instance": "node-exporter:9100",
+          "job": "node"
+        },
+        "value": [
+          1795909189.328,
+          "0.0122280495122159"
+        ]
+      }
+    ]
+  }
+}

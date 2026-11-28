@@ -311,8 +311,36 @@ Services return `Result` / `Result<T>` instead of throwing for expected outcomes
 | `Validation` | 400 |
 | `NotFound` | 404 |
 | `Conflict` | 409 |
+| `Unavailable` | 503 (a dependency such as Prometheus is down) |
 
 Validation reports every bad field at once, keyed by camelCase request property. The rules are the domain's own, such as `Slug.Create` and the entities' length constants, so each rule is defined in one place.
+
+### Monitoring integration (Prometheus client)
+
+The app reads infrastructure metrics only through `IMonitoringService` (in `Hanys.Application/Interfaces/Monitoring`). The implementation in `Hanys.Infrastructure/Monitoring` queries Prometheus's HTTP API, so the app never touches the host, Docker or the Docker socket.
+
+| Method | Returns |
+|---|---|
+| `GetHostMetricsAsync` | Per host: CPU (`Percentage`), memory and primary disk (`ResourceUsage`), uptime |
+| `GetContainerMetricsAsync` | Per container: running or stopped, health, CPU in cores, memory working set and limit, uptime, last seen. Stopped containers stay listed for 15 minutes. |
+
+**How it works**
+- **One query per call.** Each method runs a single instant query that selects every recording rule by name (`{__name__=~"instance:node_(…)"}`), so all values in a snapshot come from the same evaluation. Repeat calls answer in about 5 ms.
+- **Normalization.** Raw doubles become domain types. Rate noise such as a CPU ratio of `1.0000000002` is clamped, `NaN` and infinity become `null`, and used is never reported above total. Values not reported yet stay `null`, not `0`; CPU, for example, needs about a minute after start-up.
+- **Failures.** If Prometheus is down or returns an error, the result is an `Unavailable` error (`monitoring.unavailable`) with a generic message. The cause is only logged, so internal addresses never reach a public caller. "No data yet" is an empty list, not an error.
+
+**HTTP client and resilience** (`AddInfrastructure`): a typed `HttpClient` from `IHttpClientFactory`, with the standard resilience pipeline:
+
+| Layer | Setting | Why |
+|---|---|---|
+| Total timeout | 6 s | Keeps the worst case inside the 15 s poll interval |
+| Retry | 2 retries, 500 ms jittered back-off | Rides out a Prometheus restart. Only transient errors (connection, timeout, 5xx, 429) are retried; a `400 bad_data` is not. |
+| Circuit breaker | Opens after 4+ attempts at ≥50% failures, for 15 s | Fails fast instead of hammering a struggling Prometheus |
+| Attempt timeout | 2 s | Rule queries take milliseconds. It also caps slow connection failures; a refused connect takes about 4 s on Windows. |
+
+Settings live under `Monitoring:Prometheus` and are validated at start-up. Use `BaseUrl` `http://127.0.0.1:9090` when the app runs on the host, or `http://prometheus:9090` inside the Compose network. Use `127.0.0.1` rather than `localhost`: Docker publishes the port on IPv4 only, and on Windows the IPv6 attempt costs about 2 s per connection.
+
+Tests in `tests/Hanys.IntegrationTests/Monitoring` run through the real `AddInfrastructure()` wiring and resilience pipeline. Only the network is replaced, by responses recorded from the dev stack. They cover parsing, normalization edge cases, retries, timeouts, the circuit breaker and cancellation.
 
 ### Metric retention
 

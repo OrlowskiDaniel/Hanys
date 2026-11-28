@@ -1,10 +1,15 @@
+using System.Net.Http.Headers;
 using Hanys.Application.Features.Metrics;
+using Hanys.Application.Interfaces.Monitoring;
 using Hanys.Application.Interfaces.Persistence;
 using Hanys.Infrastructure.BackgroundJobs;
+using Hanys.Infrastructure.Monitoring;
+using Hanys.Infrastructure.Monitoring.Prometheus;
 using Hanys.Infrastructure.Persistence;
 using Hanys.Infrastructure.Persistence.Repositories;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Http.Resilience;
 using Microsoft.Extensions.Options;
 
 namespace Hanys.Infrastructure;
@@ -15,6 +20,7 @@ public static class DependencyInjection
     {
         services.AddHttpClient();
         services.AddPersistence();
+        services.AddMonitoring();
         services.AddBackgroundJobs();
         return services;
     }
@@ -47,21 +53,72 @@ public static class DependencyInjection
         services.AddScoped<IServerMetricRepository, ServerMetricRepository>();
     }
 
+    private static void AddMonitoring(this IServiceCollection services)
+    {
+        services.AddOptions<PrometheusOptions>()
+            .BindConfiguration(PrometheusOptions.SectionName)
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<PrometheusOptions>, OptionsValidator<PrometheusOptions>>(
+            _ => new OptionsValidator<PrometheusOptions>(options => options.Validate()));
+
+        // Typed client from IHttpClientFactory: pooled handlers, DNS refresh, and one place to
+        // configure how Hanys talks to Prometheus.
+        services.AddHttpClient<PrometheusClient>((serviceProvider, client) =>
+            {
+                var options = serviceProvider.GetRequiredService<IOptions<PrometheusOptions>>().Value;
+                // Relative request paths only resolve under the base path if it ends with '/'.
+                client.BaseAddress = new Uri(options.BaseUrl.AbsoluteUri.TrimEnd('/') + "/");
+                client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+                // The resilience pipeline below enforces the real timeouts. This is only a backstop.
+                client.Timeout = options.TotalTimeout + TimeSpan.FromSeconds(5);
+            })
+            // Outermost to innermost: total timeout -> retry -> circuit breaker -> per-attempt timeout.
+            .AddStandardResilienceHandler()
+            .Configure((HttpStandardResilienceOptions resilience, IServiceProvider serviceProvider) =>
+            {
+                var options = serviceProvider.GetRequiredService<IOptions<PrometheusOptions>>().Value;
+
+                resilience.TotalRequestTimeout.Timeout = options.TotalTimeout;
+                resilience.AttemptTimeout.Timeout = options.AttemptTimeout;
+
+                // Retries cover blips such as a Prometheus restart. Short, jittered back-off:
+                // the caller is a dashboard poll, so a fast "unavailable" beats a long wait.
+                resilience.Retry.MaxRetryAttempts = options.MaxRetryAttempts;
+                resilience.Retry.Delay = TimeSpan.FromMilliseconds(500);
+                resilience.Retry.DisableForUnsafeHttpMethods();
+
+                // The defaults (100 requests in 30s before tripping) suit busy services. Hanys
+                // makes a few calls per poll, so trip after a handful of failures and then fail
+                // fast for 15s instead of hammering a struggling Prometheus.
+                resilience.CircuitBreaker.MinimumThroughput = 4;
+                resilience.CircuitBreaker.FailureRatio = 0.5;
+                resilience.CircuitBreaker.BreakDuration = TimeSpan.FromSeconds(15);
+                // The resilience library requires at least twice the attempt timeout.
+                resilience.CircuitBreaker.SamplingDuration =
+                    TimeSpan.FromTicks(Math.Max(TimeSpan.FromSeconds(30).Ticks, options.AttemptTimeout.Ticks * 2));
+            });
+
+        services.AddScoped<IMonitoringService, PrometheusMonitoringService>();
+    }
+
     private static void AddBackgroundJobs(this IServiceCollection services)
     {
         services.AddOptions<MetricRetentionOptions>()
             .BindConfiguration(MetricRetentionOptions.SectionName)
             .ValidateOnStart();
-        services.AddSingleton<IValidateOptions<MetricRetentionOptions>, MetricRetentionOptionsValidator>();
+        services.AddSingleton<IValidateOptions<MetricRetentionOptions>, OptionsValidator<MetricRetentionOptions>>(
+            _ => new OptionsValidator<MetricRetentionOptions>(options => options.Validate()));
 
         services.AddHostedService<MetricRetentionBackgroundService>();
     }
 
-    private sealed class MetricRetentionOptionsValidator : IValidateOptions<MetricRetentionOptions>
+    /// <summary>Reports every problem from an options class's own Validate() method at start-up.</summary>
+    private sealed class OptionsValidator<TOptions>(Func<TOptions, IEnumerable<string>> validate)
+        : IValidateOptions<TOptions> where TOptions : class
     {
-        public ValidateOptionsResult Validate(string? name, MetricRetentionOptions options)
+        public ValidateOptionsResult Validate(string? name, TOptions options)
         {
-            var errors = options.Validate().ToList();
+            var errors = validate(options).ToList();
             return errors.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(errors);
         }
     }

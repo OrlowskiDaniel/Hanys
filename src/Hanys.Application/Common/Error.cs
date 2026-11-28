@@ -4,7 +4,10 @@ public enum ErrorType
 {
     Validation,
     NotFound,
-    Conflict
+    Conflict,
+
+    /// <summary>A dependency such as Prometheus is down or not responding; worth retrying later.</summary>
+    Unavailable
 }
 
 /// <summary>An expected failure. The presentation layer maps <see cref="Type"/> to a status code.</summary>
@@ -19,6 +22,8 @@ public sealed record Error(
     public static Error NotFound(string code, string message) => new(code, message, ErrorType.NotFound);
 
     public static Error Conflict(string code, string message) => new(code, message, ErrorType.Conflict);
+
+    public static Error Unavailable(string code, string message) => new(code, message, ErrorType.Unavailable);
 
     public static Error Validation(IReadOnlyDictionary<string, string[]> fields) =>
         new("validation_failed", "One or more validation errors occurred.", ErrorType.Validation, fields);
