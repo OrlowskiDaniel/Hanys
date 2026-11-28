@@ -32,7 +32,7 @@ HomePulse/
 └── README.md
 ```
 
-The `src/` and `tests/` directories will contain the .NET solution and projects.
+The solution is `hanys.slnx`. `src/` contains the Blazor host and the Application, Domain, Infrastructure, and Contracts projects; `tests/` contains unit, integration, and architecture test projects.
 
 ## Local infrastructure (Windows 11 + Docker Desktop)
 
@@ -100,15 +100,19 @@ docker compose down
 
 ## .NET development
 
-Once the solution has been created:
+From the repository root:
 
 ```powershell
 dotnet restore
-dotnet build
-dotnet test
+dotnet build .\hanys.slnx
+dotnet test .\hanys.slnx
 ```
 
-The GitHub Actions workflow expects a solution file named `Hanys.sln` in the repository root and targets .NET 10.
+The Blazor portfolio is available at `/`, with About, Skills, Projects, and Contact pages. Its responsive navigation includes a dark/light theme toggle that follows the system preference by default and remembers the selection in browser storage. The UI currently uses project/roadmap content; live homelab metrics and contact forms are not connected yet.
+
+The ASP.NET Core host loads `appsettings.json`, the environment-specific `appsettings.{Environment}.json`, environment variables, and command-line arguments using the standard .NET configuration providers. Environment variables use double underscores for nested settings, for example `Logging__LogLevel__Default=Debug`. Do not put secrets in committed settings files.
+
+The host writes structured JSON logs to the console. Liveness and readiness checks are available at `/health/live` and `/health/ready`; both currently report application process health, with dependency checks to be added as integrations are implemented.
 
 ## Security notes
 
