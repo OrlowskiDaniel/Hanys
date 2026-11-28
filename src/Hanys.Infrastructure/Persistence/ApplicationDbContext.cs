@@ -1,9 +1,11 @@
+using Hanys.Application.Interfaces.Persistence;
 using Hanys.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 
 namespace Hanys.Infrastructure.Persistence;
 
-public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options) : DbContext(options)
+public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options)
+    : DbContext(options), IUnitOfWork
 {
     public DbSet<Project> Projects => Set<Project>();
 

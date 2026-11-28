@@ -1,3 +1,4 @@
+using Hanys.Application;
 using Hanys.Infrastructure;
 using Hanys.Infrastructure.Persistence;
 using Microsoft.Extensions.Configuration;
@@ -32,6 +33,7 @@ public sealed class PostgresFixture : IAsyncLifetime
         return new ServiceCollection()
             .AddSingleton<IConfiguration>(configuration)
             .AddLogging()
+            .AddApplication()
             .AddInfrastructure()
             .BuildServiceProvider(validateScopes: true);
     }
