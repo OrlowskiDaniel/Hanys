@@ -1,0 +1,488 @@
+{
+  "status": "success",
+  "data": {
+    "resultType": "vector",
+    "result": [
+      {
+        "metric": {
+          "__name__": "container:cpu_usage:cores",
+          "compose_project": "deploy",
+          "compose_service": "cadvisor",
+          "host": "docker-host",
+          "image": "ghcr.io/google/cadvisor:v0.60.6",
+          "instance": "cadvisor:8080",
+          "job": "cadvisor",
+          "name": "hanys-cadvisor"
+        },
+        "value": [
+          1795909189.748,
+          "0.0013026511700260216"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "container:cpu_usage:cores",
+          "compose_project": "deploy",
+          "compose_service": "node-exporter",
+          "host": "docker-host",
+          "image": "prom/node-exporter:v1.12.1",
+          "instance": "cadvisor:8080",
+          "job": "cadvisor",
+          "name": "hanys-node-exporter"
+        },
+        "value": [
+          1795909189.748,
+          "0.0007249049978888341"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "container:cpu_usage:cores",
+          "compose_project": "deploy",
+          "compose_service": "postgres",
+          "host": "docker-host",
+          "image": "postgres:17-alpine",
+          "instance": "cadvisor:8080",
+          "job": "cadvisor",
+          "name": "hanys-postgres"
+        },
+        "value": [
+          1795909189.748,
+          "0.001700860019111419"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "container:cpu_usage:cores",
+          "compose_project": "deploy",
+          "compose_service": "prometheus",
+          "host": "docker-host",
+          "image": "prom/prometheus:v3.16.0",
+          "instance": "cadvisor:8080",
+          "job": "cadvisor",
+          "name": "hanys-prometheus"
+        },
+        "value": [
+          1795909189.748,
+          "0.005199693326518367"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "container:memory_working_set:bytes",
+          "compose_project": "deploy",
+          "compose_service": "cadvisor",
+          "host": "docker-host",
+          "image": "ghcr.io/google/cadvisor:v0.60.6",
+          "instance": "cadvisor:8080",
+          "job": "cadvisor",
+          "name": "hanys-cadvisor"
+        },
+        "value": [
+          1795909189.748,
+          "23248896"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "container:memory_working_set:bytes",
+          "compose_project": "deploy",
+          "compose_service": "node-exporter",
+          "host": "docker-host",
+          "image": "prom/node-exporter:v1.12.1",
+          "instance": "cadvisor:8080",
+          "job": "cadvisor",
+          "name": "hanys-node-exporter"
+        },
+        "value": [
+          1795909189.748,
+          "11624448"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "container:memory_working_set:bytes",
+          "compose_project": "deploy",
+          "compose_service": "postgres",
+          "host": "docker-host",
+          "image": "postgres:17-alpine",
+          "instance": "cadvisor:8080",
+          "job": "cadvisor",
+          "name": "hanys-postgres"
+        },
+        "value": [
+          1795909189.748,
+          "24965120"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "container:memory_working_set:bytes",
+          "compose_project": "deploy",
+          "compose_service": "prometheus",
+          "host": "docker-host",
+          "image": "prom/prometheus:v3.16.0",
+          "instance": "cadvisor:8080",
+          "job": "cadvisor",
+          "name": "hanys-prometheus"
+        },
+        "value": [
+          1795909189.748,
+          "90976256"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "container:uptime:seconds",
+          "compose_project": "deploy",
+          "compose_service": "cadvisor",
+          "host": "docker-host",
+          "image": "ghcr.io/google/cadvisor:v0.60.6",
+          "instance": "cadvisor:8080",
+          "job": "cadvisor",
+          "name": "hanys-cadvisor"
+        },
+        "value": [
+          1795909189.748,
+          "5263.989000082016"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "container:uptime:seconds",
+          "compose_project": "deploy",
+          "compose_service": "node-exporter",
+          "host": "docker-host",
+          "image": "prom/node-exporter:v1.12.1",
+          "instance": "cadvisor:8080",
+          "job": "cadvisor",
+          "name": "hanys-node-exporter"
+        },
+        "value": [
+          1795909189.748,
+          "7308.989000082016"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "container:uptime:seconds",
+          "compose_project": "deploy",
+          "compose_service": "postgres",
+          "host": "docker-host",
+          "image": "postgres:17-alpine",
+          "instance": "cadvisor:8080",
+          "job": "cadvisor",
+          "name": "hanys-postgres"
+        },
+        "value": [
+          1795909189.748,
+          "12389.989000082016"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "container:uptime:seconds",
+          "compose_project": "deploy",
+          "compose_service": "prometheus",
+          "host": "docker-host",
+          "image": "prom/prometheus:v3.16.0",
+          "instance": "cadvisor:8080",
+          "job": "cadvisor",
+          "name": "hanys-prometheus"
+        },
+        "value": [
+          1795909189.748,
+          "5990.989000082016"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "container:health_state:value",
+          "compose_project": "deploy",
+          "compose_service": "cadvisor",
+          "host": "docker-host",
+          "image": "ghcr.io/google/cadvisor:v0.60.6",
+          "instance": "cadvisor:8080",
+          "job": "cadvisor",
+          "name": "hanys-cadvisor"
+        },
+        "value": [
+          1795909189.748,
+          "1"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "container:health_state:value",
+          "compose_project": "deploy",
+          "compose_service": "node-exporter",
+          "host": "docker-host",
+          "image": "prom/node-exporter:v1.12.1",
+          "instance": "cadvisor:8080",
+          "job": "cadvisor",
+          "name": "hanys-node-exporter"
+        },
+        "value": [
+          1795909189.748,
+          "1"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "container:health_state:value",
+          "compose_project": "deploy",
+          "compose_service": "postgres",
+          "host": "docker-host",
+          "image": "postgres:17-alpine",
+          "instance": "cadvisor:8080",
+          "job": "cadvisor",
+          "name": "hanys-postgres"
+        },
+        "value": [
+          1795909189.748,
+          "1"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "container:health_state:value",
+          "compose_project": "deploy",
+          "compose_service": "prometheus",
+          "host": "docker-host",
+          "image": "prom/prometheus:v3.16.0",
+          "instance": "cadvisor:8080",
+          "job": "cadvisor",
+          "name": "hanys-prometheus"
+        },
+        "value": [
+          1795909189.748,
+          "1"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "container:last_seen_age:seconds",
+          "compose_project": "deploy",
+          "compose_service": "cadvisor",
+          "host": "docker-host",
+          "image": "ghcr.io/google/cadvisor:v0.60.6",
+          "instance": "cadvisor:8080",
+          "job": "cadvisor",
+          "name": "hanys-cadvisor"
+        },
+        "value": [
+          1795909189.748,
+          "3.989000082015991"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "container:last_seen_age:seconds",
+          "compose_project": "deploy",
+          "compose_service": "node-exporter",
+          "host": "docker-host",
+          "image": "prom/node-exporter:v1.12.1",
+          "instance": "cadvisor:8080",
+          "job": "cadvisor",
+          "name": "hanys-node-exporter"
+        },
+        "value": [
+          1795909189.748,
+          "3.989000082015991"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "container:last_seen_age:seconds",
+          "compose_project": "deploy",
+          "compose_service": "postgres",
+          "host": "docker-host",
+          "image": "postgres:17-alpine",
+          "instance": "cadvisor:8080",
+          "job": "cadvisor",
+          "name": "hanys-postgres"
+        },
+        "value": [
+          1795909189.748,
+          "3.989000082015991"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "container:last_seen_age:seconds",
+          "compose_project": "deploy",
+          "compose_service": "prometheus",
+          "host": "docker-host",
+          "image": "prom/prometheus:v3.16.0",
+          "instance": "cadvisor:8080",
+          "job": "cadvisor",
+          "name": "hanys-prometheus"
+        },
+        "value": [
+          1795909189.748,
+          "3.989000082015991"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "container:running:bool",
+          "compose_project": "deploy",
+          "compose_service": "cadvisor",
+          "host": "docker-host",
+          "image": "ghcr.io/google/cadvisor:v0.60.6",
+          "instance": "cadvisor:8080",
+          "job": "cadvisor",
+          "name": "hanys-cadvisor"
+        },
+        "value": [
+          1795909189.748,
+          "1"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "container:running:bool",
+          "compose_project": "deploy",
+          "compose_service": "node-exporter",
+          "host": "docker-host",
+          "image": "prom/node-exporter:v1.12.1",
+          "instance": "cadvisor:8080",
+          "job": "cadvisor",
+          "name": "hanys-node-exporter"
+        },
+        "value": [
+          1795909189.748,
+          "1"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "container:running:bool",
+          "compose_project": "deploy",
+          "compose_service": "postgres",
+          "host": "docker-host",
+          "image": "postgres:17-alpine",
+          "instance": "cadvisor:8080",
+          "job": "cadvisor",
+          "name": "hanys-postgres"
+        },
+        "value": [
+          1795909189.748,
+          "1"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "container:running:bool",
+          "compose_project": "deploy",
+          "compose_service": "prometheus",
+          "host": "docker-host",
+          "image": "prom/prometheus:v3.16.0",
+          "instance": "cadvisor:8080",
+          "job": "cadvisor",
+          "name": "hanys-prometheus"
+        },
+        "value": [
+          1795909189.748,
+          "1"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "container:memory_working_set:bytes",
+          "compose_project": "deploy",
+          "compose_service": "grafana",
+          "host": "docker-host",
+          "image": "grafana/grafana:13.3.1",
+          "instance": "cadvisor:8080",
+          "job": "cadvisor",
+          "name": "hanys-grafana"
+        },
+        "value": [
+          1795909189.748,
+          "271331328"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "container:uptime:seconds",
+          "compose_project": "deploy",
+          "compose_service": "grafana",
+          "host": "docker-host",
+          "image": "grafana/grafana:13.3.1",
+          "instance": "cadvisor:8080",
+          "job": "cadvisor",
+          "name": "hanys-grafana"
+        },
+        "value": [
+          1795909189.748,
+          "1811.989000082016"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "container:health_state:value",
+          "compose_project": "deploy",
+          "compose_service": "grafana",
+          "host": "docker-host",
+          "image": "grafana/grafana:13.3.1",
+          "instance": "cadvisor:8080",
+          "job": "cadvisor",
+          "name": "hanys-grafana"
+        },
+        "value": [
+          1795909189.748,
+          "1"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "container:last_seen_age:seconds",
+          "compose_project": "deploy",
+          "compose_service": "grafana",
+          "host": "docker-host",
+          "image": "grafana/grafana:13.3.1",
+          "instance": "cadvisor:8080",
+          "job": "cadvisor",
+          "name": "hanys-grafana"
+        },
+        "value": [
+          1795909189.748,
+          "3.989000082015991"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "container:running:bool",
+          "compose_project": "deploy",
+          "compose_service": "grafana",
+          "host": "docker-host",
+          "image": "grafana/grafana:13.3.1",
+          "instance": "cadvisor:8080",
+          "job": "cadvisor",
+          "name": "hanys-grafana"
+        },
+        "value": [
+          1795909189.748,
+          "1"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "container:cpu_usage:cores",
+          "compose_project": "deploy",
+          "compose_service": "grafana",
+          "host": "docker-host",
+          "image": "grafana/grafana:13.3.1",
+          "instance": "cadvisor:8080",
+          "job": "cadvisor",
+          "name": "hanys-grafana"
+        },
+        "value": [
+          1795909189.748,
+          "0.008574479432876314"
+        ]
+      }
+    ]
+  }
+}
