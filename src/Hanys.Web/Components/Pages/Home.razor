@@ -1,7 +1,67 @@
 ﻿@page "/"
+<PageTitle>Hanys — Developer &amp; Homelab</PageTitle>
 
-<PageTitle>Home</PageTitle>
+<section class="hero">
+    <div class="hero-copy">
+        <span class="eyebrow"><span class="eyebrow-dot"></span> Developer portfolio &amp; homelab</span>
+        <h1>Building useful things.<br /><span>Learning out loud.</span></h1>
+        <p class="hero-description">I'm building Hanys: a home for my projects and a thoughtful window into the systems behind them. Small steps, solid foundations, and a little curiosity.</p>
+        <div class="hero-actions">
+            <NavLink class="button button-primary" href="/projects">Explore my work <span aria-hidden="true">↗</span></NavLink>
+            <NavLink class="button button-secondary" href="/about">A bit about me</NavLink>
+        </div>
+        <div class="hero-meta">
+            <span><span class="online-indicator"><span></span></span> Currently building Hanys</span>
+            <span class="meta-divider" aria-hidden="true"></span>
+            <span>Made with .NET 10</span>
+        </div>
+    </div>
 
-<h1>Hello, world!</h1>
+    <aside class="hero-card" aria-label="Hanys project preview">
+        <div class="card-topline">
+            <span class="terminal-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="card-label">hanys / overview</span>
+            <span class="preview-tag">PREVIEW</span>
+        </div>
+        <div class="preview-intro">
+            <span class="preview-avatar">H</span>
+            <div><strong>Hanys</strong><span>Personal portfolio &amp; homelab</span></div>
+            <span class="preview-status"><i></i> In progress</span>
+        </div>
+        <div class="preview-divider"></div>
+        <span class="preview-section-label">THE BUILD</span>
+        <div class="stack-list">
+            <div><span class="stack-icon dotnet">.NET</span><span><strong>ASP.NET Core</strong><small>Application foundation</small></span><span class="stack-arrow">↗</span></div>
+            <div><span class="stack-icon db">DB</span><span><strong>PostgreSQL</strong><small>Planned data layer</small></span><span class="stack-arrow">↗</span></div>
+            <div><span class="stack-icon metrics">↗</span><span><strong>Prometheus + Grafana</strong><small>Local observability</small></span><span class="stack-arrow">↗</span></div>
+        </div>
+        <div class="preview-foot"><span class="preview-pulse"></span> Live metrics integration is coming next</div>
+    </aside>
+</section>
 
-Welcome to your new app.
+<section class="home-bottom">
+    <div class="section-heading">
+        <div><span class="eyebrow">A work in progress</span><h2>Built with intention.</h2></div>
+        <NavLink class="text-link" href="/projects">See all projects <span aria-hidden="true">→</span></NavLink>
+    </div>
+    <div class="feature-grid">
+        <article class="feature-card">
+            <span class="feature-index">01 / PORTFOLIO</span>
+            <h3>A place for the work</h3>
+            <p>Projects, skills, and notes in one simple home on the web.</p>
+            <NavLink href="/about" class="feature-link">Get to know me <span aria-hidden="true">↗</span></NavLink>
+        </article>
+        <article class="feature-card">
+            <span class="feature-index">02 / HOMELAB</span>
+            <h3>Systems, made visible</h3>
+            <p>A read-only dashboard for understanding what's happening at home.</p>
+            <NavLink href="/projects" class="feature-link">See the roadmap <span aria-hidden="true">↗</span></NavLink>
+        </article>
+        <article class="feature-card">
+            <span class="feature-index">03 / PRINCIPLE</span>
+            <h3>Private by design</h3>
+            <p>Self-hosted foundations, careful configuration, and no public Docker socket.</p>
+            <NavLink href="/contact" class="feature-link">Start a conversation <span aria-hidden="true">↗</span></NavLink>
+        </article>
+    </div>
+</section>

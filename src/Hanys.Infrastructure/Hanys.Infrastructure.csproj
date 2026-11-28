@@ -1,6 +1,10 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Http" Version="10.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Hanys.Domain\Hanys.Domain.csproj" />
     <ProjectReference Include="..\Hanys.Application\Hanys.Application.csproj" />
   </ItemGroup>
