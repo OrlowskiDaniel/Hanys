@@ -1,4 +1,6 @@
 using Hanys.Application.Features.Metrics;
+using Hanys.Application.Features.Projects;
+using Hanys.Application.Features.ServiceNodes;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -9,7 +11,12 @@ public static class DependencyInjection
     public static IServiceCollection AddApplication(this IServiceCollection services)
     {
         services.TryAddSingleton(TimeProvider.System);
+
+        services.AddScoped<IProjectService, ProjectService>();
+        services.AddScoped<IServiceStatusQueries, ServiceStatusQueries>();
+        services.AddScoped<IMetricQueries, MetricQueries>();
         services.AddScoped<MetricRetentionService>();
+
         return services;
     }
 }

@@ -30,6 +30,15 @@ public sealed class SlugTests
         Assert.Throws<DomainValidationException>(() => Slug.Create(new string('a', Slug.MaxLength + 1)));
 
     [Fact]
+    public void TryCreate_returns_false_instead_of_throwing()
+    {
+        Assert.False(Slug.TryCreate("Not Valid!", out var invalid));
+        Assert.Null(invalid);
+        Assert.True(Slug.TryCreate(" Valid ", out var valid));
+        Assert.Equal("valid", valid.Value);
+    }
+
+    [Fact]
     public void Slugs_with_the_same_value_are_equal() =>
         Assert.Equal(Slug.Create("hanys"), Slug.Create("HANYS"));
 }

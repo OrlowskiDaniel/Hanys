@@ -14,6 +14,9 @@ public interface IServiceNodeRepository
     /// <inheritdoc cref="GetByIdAsync"/>
     Task<ServiceNode?> GetBySlugAsync(Slug slug, CancellationToken cancellationToken = default);
 
+    /// <summary>Cheap lookup of a node's id, without loading or tracking the node.</summary>
+    Task<Guid?> FindIdBySlugAsync(Slug slug, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Read-only, flat list of every node ordered by name. Build the tree from
     /// <see cref="ServiceNode.ParentId"/>.
