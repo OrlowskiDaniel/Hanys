@@ -108,7 +108,6 @@ docker compose up -d --no-deps prometheus
 ```
 
 The image is pinned (`prom/prometheus:v3.16.0`). To upgrade, change the tag on purpose and re-run `verify.ps1`.
-
 ### Host metrics (Node Exporter)
 
 Node Exporter (`prom/node-exporter:v1.12.1`) reports CPU, memory, disk and uptime for the machine running the Docker engine. It isn't published on a host port; only Prometheus reaches it, over the Compose network. It runs read-only as `nobody` with all Linux capabilities dropped, and gets a read-only view of the host filesystem.
