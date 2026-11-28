@@ -7,6 +7,10 @@
     readiness, build info, runtime flags (retention), targets, an instant query and a range query.
     Exits with code 1 if any check fails, so it can also be used in scripts.
 
+.PARAMETER ExpectedVersion
+    Defaults to the version pinned in deploy/docker-compose.yml, so the image tag stays the
+    single source of truth.
+
 .EXAMPLE
     ./deploy/prometheus/verify.ps1
     ./deploy/prometheus/verify.ps1 -BaseUrl http://localhost:9090 -ExpectedRetentionTime 30d
@@ -14,12 +18,22 @@
 [CmdletBinding()]
 param(
     [string] $BaseUrl = 'http://localhost:9090',
+    [string] $ExpectedVersion,
     [string] $ExpectedRetentionTime = '30d',
     [string] $ExpectedRetentionSize = '5GB'
 )
 
 $ErrorActionPreference = 'Stop'
 $failures = 0
+
+if (-not $ExpectedVersion) {
+    $composeFile = Join-Path $PSScriptRoot '..\docker-compose.yml'
+    $pinned = Select-String -Path $composeFile -Pattern '^\s*image:\s*prom/prometheus:v?(\S+)\s*$' | Select-Object -First 1
+    if (-not $pinned) {
+        throw "Could not find the prom/prometheus image tag in $composeFile. Pass -ExpectedVersion explicitly."
+    }
+    $ExpectedVersion = $pinned.Matches[0].Groups[1].Value
+}
 
 function Write-Check([string] $Name, [bool] $Passed, [string] $Detail) {
     $mark = if ($Passed) { '[ OK ]' } else { '[FAIL]' }
@@ -47,7 +61,7 @@ catch {
 
 # 2. Build info: confirms the pinned version is the one running.
 $build = Invoke-PrometheusApi '/api/v1/status/buildinfo'
-Write-Check 'Version' $true "v$($build.version)"
+Write-Check 'Version' ($build.version -eq $ExpectedVersion) "v$($build.version) (expected v$ExpectedVersion)"
 
 # 3. Runtime flags: retention comes from command-line flags, not prometheus.yml.
 $flags = Invoke-PrometheusApi '/api/v1/status/flags'
@@ -70,7 +84,11 @@ foreach ($target in $targets) {
     if ($target.health -ne 'up') { $detail += " - $($target.lastError)" }
     Write-Check "Target $($target.labels.job)" ($target.health -eq 'up') $detail
 }
-Write-Check 'Targets configured' ($targets.Count -gt 0) "$($targets.Count) active"
+#    Optional jobs (windows) only have targets when enabled, so require the mandatory ones explicitly.
+$jobs = @($targets | ForEach-Object { $_.labels.job } | Sort-Object -Unique)
+$missingJobs = @('prometheus', 'node' | Where-Object { $_ -notin $jobs })
+Write-Check 'Required jobs present' ($missingJobs.Count -eq 0) `
+    $(if ($missingJobs.Count -eq 0) { "$($targets.Count) active ($($jobs -join ', '))" } else { "missing: $($missingJobs -join ', ')" })
 
 # 6. Instant query: the shape Phase 4's C# client will parse.
 #    Each active target must have its own `up` series equal to 1. Series left over from a
@@ -140,7 +158,9 @@ if (Get-Command docker -ErrorAction SilentlyContinue) {
     }
 }
 
-# 9. Error handling: a malformed query must return a structured 400, not a crash.
+# 9. Error handling: a malformed query must return a structured error, not a crash.
+#    Prometheus answers a PromQL *parse* error with 400 and errorType "bad_data". (422 is
+#    reserved for errors while *executing* a valid query, so it is not expected here.)
 try {
     Invoke-RestMethod -Uri ("$BaseUrl/api/v1/query?query=" + [uri]::EscapeDataString('up{')) -TimeoutSec 10 | Out-Null
     Write-Check 'Bad query rejected' $false 'expected HTTP 400'

@@ -74,7 +74,15 @@ Run the verification script from the repository root:
 
 It checks readiness, the running version, retention settings, that every target is up, and that instant queries, range queries and error responses work through the HTTP API. It exits with code 1 if anything fails. You can also browse the targets at http://localhost:9090/targets.
 
-The `windows` target needs [windows_exporter](https://github.com/prometheus-community/windows_exporter) running on the host (port 9182).
+The script reads the expected Prometheus version from the image tag in `docker-compose.yml`. It always requires the `prometheus` and `node` jobs.
+
+**Optional: Windows host metrics.** On a Windows dev machine running [windows_exporter](https://github.com/prometheus-community/windows_exporter) (port 9182), enable the `windows` job from `deploy/`:
+
+```powershell
+Copy-Item prometheus/targets/windows.yml.example prometheus/targets/windows.yml
+```
+
+Prometheus picks it up within 30 seconds, without a restart. `windows.yml` is gitignored because it's per machine. Without it, the job has no targets, so the Linux homelab never has a target that is always down.
 
 **Configuration** (`deploy/prometheus/prometheus.yml`):
 
@@ -108,7 +116,7 @@ Node Exporter (`prom/node-exporter:v1.12.1`) reports CPU, memory, disk and uptim
 | Environment | What Node Exporter measures |
 |---|---|
 | Linux homelab | The server itself, with `/` as the primary disk. Set `NODE_EXPORTER_ROOTFS_MOUNT_OPTIONS=ro,rslave` in `deploy/.env`. |
-| Docker Desktop (Windows) | The WSL2 VM that runs Docker: its CPUs, its memory and Docker's virtual disk. Windows itself is covered by the `windows` job. |
+| Docker Desktop (Windows) | The WSL2 VM that runs Docker: its CPUs, its memory and Docker's virtual disk. Windows itself is covered by the optional `windows` job. |
 
 The app reads these **recording rules** (`deploy/prometheus/rules/host.yml`) instead of raw metrics, so the PromQL is defined in one place:
 

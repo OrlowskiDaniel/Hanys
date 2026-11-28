@@ -44,11 +44,13 @@ scrape_configs:
         labels:
           host: docker-host
 
-  # Host metrics from windows_exporter on the Windows development machine itself.
-  # host.docker.internal reaches the host from Docker Desktop containers.
-  # Not used on the Linux homelab.
+  # Optional: windows_exporter on a Windows development machine. Off unless a targets file
+  # exists, so the Linux homelab has no permanently-down target. To enable it:
+  #   Copy-Item prometheus/targets/windows.yml.example prometheus/targets/windows.yml
+  # No restart needed. File-change events don't cross Docker Desktop's Windows bind mounts,
+  # so Prometheus also re-reads the folder every refresh_interval.
   - job_name: windows
-    static_configs:
-      - targets: ["host.docker.internal:9182"]
-        labels:
-          host: dev-workstation
+    file_sd_configs:
+      - files:
+          - /etc/prometheus/targets/windows*.yml
+        refresh_interval: 30s

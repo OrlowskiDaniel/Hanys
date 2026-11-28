@@ -1,0 +1,6 @@
+# Enables the optional `windows` scrape job (windows_exporter on the Docker Desktop host).
+# Copy to windows.yml in this folder. windows.yml is gitignored because it is per-machine.
+# host.docker.internal reaches the Windows host from Docker Desktop containers.
+- targets: ["host.docker.internal:9182"]
+  labels:
+    host: dev-workstation

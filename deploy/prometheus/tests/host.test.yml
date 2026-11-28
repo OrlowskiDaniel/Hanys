@@ -74,6 +74,47 @@ tests:
           - labels: 'instance:node_disk_primary_used:bytes{job="node", instance="h:9100", mountpoint="/mnt/docker-desktop-disk", device="/dev/sde", fstype="ext4"}'
             value: 500
 
+  # Regression test: a plain `or` returned both mounts here because their labels differ.
+  - name: root filesystem wins when both mounts exist
+    interval: 15s
+    input_series:
+      - series: 'node_filesystem_size_bytes{job="node", instance="h:9100", mountpoint="/", device="/dev/sda1", fstype="ext4"}'
+        values: '1000x4'
+      - series: 'node_filesystem_avail_bytes{job="node", instance="h:9100", mountpoint="/", device="/dev/sda1", fstype="ext4"}'
+        values: '900x4'
+      - series: 'node_filesystem_size_bytes{job="node", instance="h:9100", mountpoint="/mnt/docker-desktop-disk", device="/dev/sde", fstype="ext4"}'
+        values: '2000x4'
+      - series: 'node_filesystem_avail_bytes{job="node", instance="h:9100", mountpoint="/mnt/docker-desktop-disk", device="/dev/sde", fstype="ext4"}'
+        values: '1500x4'
+    promql_expr_test:
+      - expr: instance:node_disk_primary_total:bytes
+        eval_time: 30s
+        exp_samples:
+          - labels: 'instance:node_disk_primary_total:bytes{job="node", instance="h:9100", mountpoint="/", device="/dev/sda1", fstype="ext4"}'
+            value: 1000
+      - expr: instance:node_disk_primary_utilisation:ratio
+        eval_time: 30s
+        exp_samples:
+          - labels: 'instance:node_disk_primary_utilisation:ratio{job="node", instance="h:9100", mountpoint="/", device="/dev/sda1", fstype="ext4"}'
+            value: 0.1
+
+  # The fallback is per instance: one host's "/" must not hide another host's fallback disk.
+  - name: fallback is chosen per instance
+    interval: 15s
+    input_series:
+      - series: 'node_filesystem_size_bytes{job="node", instance="linux:9100", mountpoint="/", device="/dev/sda1", fstype="ext4"}'
+        values: '1000x4'
+      - series: 'node_filesystem_size_bytes{job="node", instance="desktop:9100", mountpoint="/mnt/docker-desktop-disk", device="/dev/sde", fstype="ext4"}'
+        values: '2000x4'
+    promql_expr_test:
+      - expr: instance:node_disk_primary_total:bytes
+        eval_time: 30s
+        exp_samples:
+          - labels: 'instance:node_disk_primary_total:bytes{job="node", instance="linux:9100", mountpoint="/", device="/dev/sda1", fstype="ext4"}'
+            value: 1000
+          - labels: 'instance:node_disk_primary_total:bytes{job="node", instance="desktop:9100", mountpoint="/mnt/docker-desktop-disk", device="/dev/sde", fstype="ext4"}'
+            value: 2000
+
   - name: uptime is time since boot
     interval: 15s
     input_series:
