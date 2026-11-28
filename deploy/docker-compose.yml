@@ -42,7 +42,6 @@ services:
       timeout: 5s
       retries: 5
       start_period: 15s
-
   node-exporter:
     # Host metrics: CPU, memory, filesystems, uptime. Pinned; see deploy/prometheus/verify.ps1 after upgrades.
     image: prom/node-exporter:v1.12.1
@@ -80,7 +79,6 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
-
   grafana:
     image: grafana/grafana:latest
     container_name: hanys-grafana
