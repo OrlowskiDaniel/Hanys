@@ -1,0 +1,20 @@
+# Provisioned Prometheus data source. Managed by this file: edits in the Grafana UI are blocked.
+# The fixed uid is what the provisioned dashboards reference.
+apiVersion: 1
+
+datasources:
+  - name: Hanys Prometheus
+    uid: hanys-prometheus
+    type: prometheus
+    access: proxy
+    # Grafana reaches Prometheus over the Compose network, not localhost.
+    url: http://prometheus:9090
+    # Not the default, so it can't clash with a data source added by hand earlier.
+    isDefault: false
+    editable: false
+    jsonData:
+      # Matches the scrape interval, so $__rate_interval and step sizes are right.
+      timeInterval: 15s
+      httpMethod: POST
+      prometheusType: Prometheus
+      prometheusVersion: 3.16.0

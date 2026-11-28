@@ -5,6 +5,9 @@ rule_files:
 
 evaluation_interval: 15s
 
+# Ratios such as 1 - 400/4000 can be off in the last bit.
+fuzzy_compare: true
+
 tests:
   # Two cores. Core 0 is idle half the time, core 1 a quarter of the time:
   # average idle = (0.5 + 0.25) / 2 = 0.375, so utilisation = 0.625.
@@ -114,6 +117,45 @@ tests:
             value: 1000
           - labels: 'instance:node_disk_primary_total:bytes{job="node", instance="desktop:9100", mountpoint="/mnt/docker-desktop-disk", device="/dev/sde", fstype="ext4"}'
             value: 2000
+
+  # Real disks are kept; tmpfs, 9p (Docker Desktop's Windows drives) and read-only mounts aren't.
+  - name: filesystem utilisation covers real writable disks only
+    interval: 15s
+    input_series:
+      - series: 'node_filesystem_size_bytes{job="node", instance="h:9100", device="/dev/sda1", mountpoint="/", fstype="ext4"}'
+        values: '1000x4'
+      - series: 'node_filesystem_avail_bytes{job="node", instance="h:9100", device="/dev/sda1", mountpoint="/", fstype="ext4"}'
+        values: '600x4'
+      - series: 'node_filesystem_readonly{job="node", instance="h:9100", device="/dev/sda1", mountpoint="/", fstype="ext4"}'
+        values: '0x4'
+      - series: 'node_filesystem_size_bytes{job="node", instance="h:9100", device="/dev/sdb1", mountpoint="/srv/media", fstype="ext4"}'
+        values: '4000x4'
+      - series: 'node_filesystem_avail_bytes{job="node", instance="h:9100", device="/dev/sdb1", mountpoint="/srv/media", fstype="ext4"}'
+        values: '400x4'
+      - series: 'node_filesystem_readonly{job="node", instance="h:9100", device="/dev/sdb1", mountpoint="/srv/media", fstype="ext4"}'
+        values: '0x4'
+      - series: 'node_filesystem_size_bytes{job="node", instance="h:9100", device="/dev/sr0", mountpoint="/media/cdrom", fstype="ext4"}'
+        values: '100x4'
+      - series: 'node_filesystem_avail_bytes{job="node", instance="h:9100", device="/dev/sr0", mountpoint="/media/cdrom", fstype="ext4"}'
+        values: '0x4'
+      - series: 'node_filesystem_readonly{job="node", instance="h:9100", device="/dev/sr0", mountpoint="/media/cdrom", fstype="ext4"}'
+        values: '1x4'
+      - series: 'node_filesystem_size_bytes{job="node", instance="h:9100", device="tmpfs", mountpoint="/run", fstype="tmpfs"}'
+        values: '100x4'
+      - series: 'node_filesystem_avail_bytes{job="node", instance="h:9100", device="tmpfs", mountpoint="/run", fstype="tmpfs"}'
+        values: '1x4'
+      - series: 'node_filesystem_size_bytes{job="node", instance="h:9100", device="C:\\", mountpoint="/mnt/host/c", fstype="9p"}'
+        values: '100x4'
+      - series: 'node_filesystem_avail_bytes{job="node", instance="h:9100", device="C:\\", mountpoint="/mnt/host/c", fstype="9p"}'
+        values: '1x4'
+    promql_expr_test:
+      - expr: instance:node_filesystem_utilisation:ratio
+        eval_time: 30s
+        exp_samples:
+          - labels: 'instance:node_filesystem_utilisation:ratio{job="node", instance="h:9100", device="/dev/sda1", mountpoint="/", fstype="ext4"}'
+            value: 0.4
+          - labels: 'instance:node_filesystem_utilisation:ratio{job="node", instance="h:9100", device="/dev/sdb1", mountpoint="/srv/media", fstype="ext4"}'
+            value: 0.9
 
   - name: uptime is time since boot
     interval: 15s
