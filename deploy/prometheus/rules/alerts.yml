@@ -1,0 +1,110 @@
+# Basic alerting rules for the homelab, built on the recording rules in host.yml and containers.yml.
+#
+# Firing alerts show at http://localhost:9090/alerts and on the Grafana infrastructure dashboard.
+# No Alertmanager is configured yet, so nothing is sent anywhere (no email or chat).
+#
+# Severity:
+#   critical - something is down or about to break; act now
+#   warning  - needs attention soon
+#
+# The `for` durations ride out short spikes and restarts, so an alert means a sustained problem.
+#
+# Validate and unit-test (from deploy/):
+#   docker compose run --rm --no-deps --entrypoint promtool prometheus check rules /etc/prometheus/rules/alerts.yml
+#   docker run --rm -v ./prometheus:/work -w /work/tests --entrypoint promtool prom/prometheus:v3.16.0 test rules alerts.test.yml
+
+groups:
+  - name: availability
+    rules:
+      - alert: TargetDown
+        expr: up == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.job }} target {{ $labels.instance }} is down"
+          description: "Prometheus has not been able to scrape {{ $labels.instance }} (job {{ $labels.job }}) for 2 minutes."
+
+  - name: host
+    rules:
+      - alert: HostHighCpu
+        expr: instance:node_cpu_utilisation:ratio > 0.9
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Host CPU above 90% for 10 minutes"
+          description: "CPU utilisation on {{ $labels.host }} is {{ $value | humanizePercentage }}."
+
+      - alert: HostHighMemory
+        expr: instance:node_memory_utilisation:ratio > 0.9
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Host memory above 90% for 10 minutes"
+          description: "Memory utilisation on {{ $labels.host }} is {{ $value | humanizePercentage }}. Containers may soon be OOM-killed."
+
+      # Every real filesystem, not just the primary disk: "/", "/boot" (old kernels fill it)
+      # and data disks such as a media drive. One alert per mount point.
+      - alert: DiskSpaceLow
+        expr: instance:node_filesystem_utilisation:ratio > 0.85
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.mountpoint }} is above 85% full"
+          description: "{{ $labels.mountpoint }} ({{ $labels.device }}) on {{ $labels.host }} is {{ $value | humanizePercentage }} full."
+
+      - alert: DiskSpaceCritical
+        expr: instance:node_filesystem_utilisation:ratio > 0.95
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.mountpoint }} is above 95% full"
+          description: "{{ $labels.mountpoint }} ({{ $labels.device }}) on {{ $labels.host }} is {{ $value | humanizePercentage }} full. Services writing to it will fail when it fills."
+
+  - name: containers
+    rules:
+      # 5 minutes covers containers that are still in their health check start period.
+      - alert: ContainerUnhealthy
+        expr: container:health_state:value == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Container {{ $labels.name }} is unhealthy"
+          description: "The Docker health check for {{ $labels.name }} has been failing for 5 minutes."
+
+      # Only containers that belong to a Compose project, so throwaway `docker run` containers
+      # don't alert. The 1h window keeps the alert firing for an hour after the stop; the
+      # 15-minute container:running:bool would resolve it after 15 minutes while it's still down.
+      # It also fires for deliberate stops (`docker compose stop`).
+      - alert: ContainerStopped
+        expr: |
+          time() - max_over_time(container_last_seen{job="cadvisor", name!="", compose_project!=""}[1h]) > 60
+        labels:
+          severity: warning
+        annotations:
+          summary: "Container {{ $labels.name }} has stopped"
+          description: "{{ $labels.name }} ({{ $labels.compose_service }}) was last seen {{ $value | humanizeDuration }} ago."
+
+      # Three or more (re)starts in 15 minutes is a crash loop, not a one-off restart.
+      - alert: ContainerRestarting
+        expr: changes(container_start_time_seconds{job="cadvisor", name!=""}[15m]) >= 3
+        labels:
+          severity: warning
+        annotations:
+          summary: "Container {{ $labels.name }} is restarting repeatedly"
+          description: "{{ $labels.name }} has restarted {{ $value }} times in 15 minutes."
+
+      # Only containers with a memory limit have container:memory_limit:bytes.
+      - alert: ContainerMemoryNearLimit
+        expr: container:memory_working_set:bytes / container:memory_limit:bytes > 0.9
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Container {{ $labels.name }} is near its memory limit"
+          description: "{{ $labels.name }} is using {{ $value | humanizePercentage }} of its memory limit and may be OOM-killed."

@@ -57,5 +57,19 @@ groups:
         expr: |
           instance:node_disk_primary_used:bytes / instance:node_disk_primary_total:bytes
 
+      # Every real, writable filesystem, one series per mount point (for example "/", "/boot" and
+      # a media disk). Disk alerts use this, so every disk is covered, not just the primary one.
+      # Only ext2-4, xfs and btrfs: tmpfs, overlay, Docker Desktop's Windows drives (9p) and
+      # read-only mounts are left out. Under Docker Desktop the same disk shows up at several
+      # mount points; on a normal Linux host each disk is mounted once.
+      - record: instance:node_filesystem_utilisation:ratio
+        expr: |
+          (
+            1 - node_filesystem_avail_bytes{job="node", fstype=~"ext[234]|xfs|btrfs"}
+              / node_filesystem_size_bytes{job="node", fstype=~"ext[234]|xfs|btrfs"}
+          )
+          unless on (job, instance, device, mountpoint)
+          (node_filesystem_readonly{job="node"} == 1)
+
       - record: instance:node_uptime:seconds
         expr: time() - node_boot_time_seconds{job="node"}

@@ -9,7 +9,7 @@ Hanys is a self-hosted developer portfolio and read-only homelab monitoring dash
 - .NET 10 / ASP.NET Core / Blazor
 - PostgreSQL and Entity Framework Core
 - Prometheus for metrics collection
-- Grafana for local metrics visualization
+- Grafana for internal dashboards (provisioned as code)
 - SignalR for live dashboard updates
 - Docker Compose for local infrastructure
 - GitHub Actions for CI
@@ -60,7 +60,14 @@ Current local port mappings:
 |---|---|
 | PostgreSQL | `localhost:15432` |
 | Prometheus | http://localhost:9090 |
-| Grafana | http://localhost:3001 |
+| Grafana | http://localhost:3002 |
+
+All of these are bound to `127.0.0.1`, so on a server they're only reachable from the server itself. To open them from another machine, use an SSH tunnel instead of publishing the ports:
+
+```powershell
+ssh -L 3002:127.0.0.1:3002 -L 9090:127.0.0.1:9090 <user>@<server-ip>
+# then browse http://localhost:3002 (Grafana) and http://localhost:9090 (Prometheus) on your own machine
+```
 
 These host ports can be changed in `deploy/docker-compose.yml`. PostgreSQL still listens on port `5432` inside its container; Grafana listens on `3000` inside its container.
 
@@ -124,6 +131,7 @@ The app reads these **recording rules** (`deploy/prometheus/rules/host.yml`) ins
 | `instance:node_cpu_utilisation:ratio` | Share of CPU time not idle over the last minute, averaged over all cores (0–1) |
 | `instance:node_memory_used:bytes` / `…_total:bytes` / `…_utilisation:ratio` | Used means total minus `MemAvailable`, so reclaimable cache counts as free |
 | `instance:node_disk_primary_used:bytes` / `…_total:bytes` / `…_utilisation:ratio` | `/` on Linux, or Docker Desktop's data disk as a fallback |
+| `instance:node_filesystem_utilisation:ratio` | Every real, writable filesystem (ext2–4, xfs, btrfs), one series per mount point. Used by the disk alerts and the dashboard's Filesystems panel. Docker Desktop shows the same disk at several mount points; a normal Linux host doesn't. |
 | `instance:node_uptime:seconds` | Time since boot |
 
 The rules have unit tests. Run them from `deploy/` after changing the rules:
@@ -162,17 +170,48 @@ The recording rules are in `deploy/prometheus/rules/containers.yml`, with unit t
 
 **Docker Desktop limitation:** out-of-memory kills (`container_oom_events_total`) aren't attributed under Docker Desktop. The kernel reports the OOM against a WSL cgroup path (`/wsl-user/…/docker/<id>`) that doesn't match the path cAdvisor knows the container by (`/docker/<id>`). On a plain Linux Docker host the paths match. That case hasn't been verified yet.
 
-### 4. Configure Grafana
+### 4. Grafana (internal dashboards)
 
-Open http://localhost:3001 and sign in. On a fresh Grafana installation, the initial credentials are commonly `admin` / `admin`; change the password when prompted.
+Open http://localhost:3002 and sign in. It opens on the **Hanys infrastructure** dashboard. Nothing needs to be set up by hand, because the data source and dashboard are provisioned from files.
 
-Add a Prometheus data source with this URL:
+| File | Purpose |
+|---|---|
+| `deploy/grafana/provisioning/datasources/prometheus.yml` | The `Hanys Prometheus` data source (uid `hanys-prometheus`). It reaches `http://prometheus:9090` over the Compose network and is read-only in the UI. |
+| `deploy/grafana/provisioning/dashboards/hanys.yml` | Loads every JSON file in `deploy/grafana/dashboards/` into the `Hanys` folder |
+| `deploy/grafana/dashboards/infrastructure.json` | The infrastructure dashboard |
 
-```text
-http://prometheus:9090
-```
+**Dashboard rows:**
+- **Overview:** targets down, firing alerts, running and unhealthy containers
+- **Host:** CPU, memory, disk and uptime gauges, their history, and every filesystem
+- **Containers:** a table with state, health, CPU, memory and uptime, plus CPU and memory graphs
+- **Alerts:** active alerts
 
-Use the Docker service name `prometheus` here, not `localhost`, because Grafana connects to Prometheus over the Docker network.
+Every panel reads the recording rules, so it shows the same numbers the app will.
+
+The dashboard files are the source of truth, and UI edits can't be saved over them. To change a dashboard, edit it in the UI, export it with **Share → Export → Save to file**, and replace the JSON.
+
+Grafana's database lives in the `grafana_data` volume. `GRAFANA_ADMIN_PASSWORD` in `deploy/.env` sets the admin password only when that database is first created. After that, change it in the UI. Sign-up, anonymous access and phone-home (usage reporting, update checks) are all disabled. Grafana is only bound to `127.0.0.1` and must never be exposed publicly.
+
+> If you added a Prometheus data source by hand before this was provisioned, it still exists alongside `Hanys Prometheus`. You can delete it under **Connections → Data sources**.
+
+### 5. Alerting
+
+Basic alerting rules are in `deploy/prometheus/rules/alerts.yml`, with unit tests in `tests/alerts.test.yml`. Active alerts show at http://localhost:9090/alerts and in the dashboard's Alerts row.
+
+| Alert | Severity | Fires when |
+|---|---|---|
+| `TargetDown` | critical | A scrape target has been unreachable for 2 minutes |
+| `HostHighCpu` / `HostHighMemory` | warning | Above 90% for 10 minutes |
+| `DiskSpaceLow` | warning | Any real filesystem (for example `/`, `/boot` or a media disk) above 85% for 15 minutes |
+| `DiskSpaceCritical` | critical | Any real filesystem above 95% for 5 minutes |
+| `ContainerUnhealthy` | warning | A Docker health check has been failing for 5 minutes |
+| `ContainerStopped` | warning | A container in a Compose project stopped more than a minute ago. It keeps firing for an hour, and also fires for deliberate stops. |
+| `ContainerRestarting` | warning | Three or more (re)starts in 15 minutes |
+| `ContainerMemoryNearLimit` | warning | Above 90% of the container's memory limit for 5 minutes |
+
+No Alertmanager is configured yet, so alerts are visible but not sent anywhere. Adding notifications (email or chat) means adding Alertmanager and an `alerting:` section to `prometheus.yml`.
+
+`verify.ps1` checks that every recording and alerting rule evaluates without errors. It lists firing alerts for information, without failing.
 
 ## Useful Docker commands
 

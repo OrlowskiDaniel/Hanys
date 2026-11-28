@@ -1,0 +1,220 @@
+# Unit tests for rules/alerts.yml. Run from deploy/:
+#   docker run --rm -v ./prometheus:/work -w /work/tests --entrypoint promtool prom/prometheus:v3.16.0 test rules alerts.test.yml
+#
+# Each alert is tested for both sides: it fires when it should, and stays quiet just below
+# the threshold or before its `for` duration has passed.
+rule_files:
+  - ../rules/alerts.yml
+
+evaluation_interval: 15s
+
+tests:
+  - name: TargetDown fires after 2 minutes down, not before
+    interval: 15s
+    input_series:
+      - series: 'up{job="node", instance="node-exporter:9100"}'
+        values: '1 0x12'
+    alert_rule_test:
+      - alertname: TargetDown
+        eval_time: 1m
+        exp_alerts: []
+      - alertname: TargetDown
+        eval_time: 3m
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: node
+              instance: node-exporter:9100
+            exp_annotations:
+              summary: "node target node-exporter:9100 is down"
+              description: "Prometheus has not been able to scrape node-exporter:9100 (job node) for 2 minutes."
+
+  - name: HostHighCpu needs 10 sustained minutes above 90%
+    interval: 1m
+    input_series:
+      - series: 'instance:node_cpu_utilisation:ratio{job="node", instance="n:9100", host="docker-host"}'
+        values: '0.95x15'
+      - series: 'instance:node_cpu_utilisation:ratio{job="node", instance="other:9100", host="calm"}'
+        values: '0.89x15'
+    alert_rule_test:
+      - alertname: HostHighCpu
+        eval_time: 9m
+        exp_alerts: []
+      - alertname: HostHighCpu
+        eval_time: 11m
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: node
+              instance: n:9100
+              host: docker-host
+            exp_annotations:
+              summary: "Host CPU above 90% for 10 minutes"
+              description: "CPU utilisation on docker-host is 95%."
+
+  - name: HostHighMemory fires above 90%
+    interval: 1m
+    input_series:
+      - series: 'instance:node_memory_utilisation:ratio{job="node", instance="n:9100", host="docker-host"}'
+        values: '0.92x15'
+    alert_rule_test:
+      - alertname: HostHighMemory
+        eval_time: 11m
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: node
+              instance: n:9100
+              host: docker-host
+            exp_annotations:
+              summary: "Host memory above 90% for 10 minutes"
+              description: "Memory utilisation on docker-host is 92%. Containers may soon be OOM-killed."
+
+  # Like the homelab VM: "/" is fine, the media disk is 97% full. Only the media disk alerts,
+  # first as critical (5m), then also as warning (15m).
+  - name: disk alerts cover every filesystem, not just the primary disk
+    interval: 1m
+    input_series:
+      - series: 'instance:node_filesystem_utilisation:ratio{job="node", instance="n:9100", host="docker-host", device="/dev/mapper/ubuntu--vg-ubuntu--lv", mountpoint="/", fstype="ext4"}'
+        values: '0.40x20'
+      - series: 'instance:node_filesystem_utilisation:ratio{job="node", instance="n:9100", host="docker-host", device="/dev/sdb1", mountpoint="/srv/media", fstype="ext4"}'
+        values: '0.97x20'
+    alert_rule_test:
+      - alertname: DiskSpaceCritical
+        eval_time: 4m
+        exp_alerts: []
+      - alertname: DiskSpaceCritical
+        eval_time: 6m
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: node
+              instance: n:9100
+              host: docker-host
+              device: /dev/sdb1
+              mountpoint: /srv/media
+              fstype: ext4
+            exp_annotations:
+              summary: "/srv/media is above 95% full"
+              description: "/srv/media (/dev/sdb1) on docker-host is 97% full. Services writing to it will fail when it fills."
+      - alertname: DiskSpaceLow
+        eval_time: 6m
+        exp_alerts: []
+      - alertname: DiskSpaceLow
+        eval_time: 16m
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: node
+              instance: n:9100
+              host: docker-host
+              device: /dev/sdb1
+              mountpoint: /srv/media
+              fstype: ext4
+            exp_annotations:
+              summary: "/srv/media is above 85% full"
+              description: "/srv/media (/dev/sdb1) on docker-host is 97% full."
+
+  - name: a filesystem just under the threshold does not alert
+    interval: 1m
+    input_series:
+      - series: 'instance:node_filesystem_utilisation:ratio{job="node", instance="n:9100", device="/dev/sda2", mountpoint="/boot", fstype="ext4"}'
+        values: '0.84x20'
+    alert_rule_test:
+      - alertname: DiskSpaceLow
+        eval_time: 16m
+        exp_alerts: []
+
+  - name: ContainerUnhealthy ignores containers without a health check
+    interval: 1m
+    input_series:
+      - series: 'container:health_state:value{job="cadvisor", name="sick"}'
+        values: '0x10'
+      - series: 'container:health_state:value{job="cadvisor", name="no-check"}'
+        values: '-1x10'
+      - series: 'container:health_state:value{job="cadvisor", name="fine"}'
+        values: '1x10'
+    alert_rule_test:
+      - alertname: ContainerUnhealthy
+        eval_time: 6m
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: cadvisor
+              name: sick
+            exp_annotations:
+              summary: "Container sick is unhealthy"
+              description: "The Docker health check for sick has been failing for 5 minutes."
+
+  # "db" is in the Compose project and stops at t=2m. "scratch" (no project) also stops but
+  # must not alert. At t=40m db is still alerting, which the 15-minute window wouldn't do.
+  - name: ContainerStopped alerts only for Compose containers and keeps firing
+    interval: 1m
+    input_series:
+      - series: 'container_last_seen{job="cadvisor", name="db", compose_project="deploy", compose_service="postgres"}'
+        values: '0+60x2 _x60'
+      - series: 'container_last_seen{job="cadvisor", name="scratch", compose_project=""}'
+        values: '0+60x2 _x60'
+      - series: 'container_last_seen{job="cadvisor", name="web", compose_project="deploy", compose_service="web"}'
+        values: '0+60x60'
+    alert_rule_test:
+      - alertname: ContainerStopped
+        eval_time: 2m
+        exp_alerts: []
+      - alertname: ContainerStopped
+        eval_time: 40m
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: cadvisor
+              name: db
+              compose_project: deploy
+              compose_service: postgres
+            exp_annotations:
+              summary: "Container db has stopped"
+              description: "db (postgres) was last seen 38m 0s ago."
+
+  - name: ContainerRestarting fires on the third restart in 15 minutes
+    interval: 1m
+    input_series:
+      - series: 'container_start_time_seconds{job="cadvisor", name="flappy"}'
+        values: '0 0 60 60 180 180 300 300'
+      - series: 'container_start_time_seconds{job="cadvisor", name="once"}'
+        values: '0 0 60 60 60 60 60 60'
+    alert_rule_test:
+      - alertname: ContainerRestarting
+        eval_time: 5m
+        exp_alerts: []
+      - alertname: ContainerRestarting
+        eval_time: 7m
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: cadvisor
+              name: flappy
+            exp_annotations:
+              summary: "Container flappy is restarting repeatedly"
+              description: "flappy has restarted 3 times in 15 minutes."
+
+  - name: ContainerMemoryNearLimit compares working set to the limit
+    interval: 1m
+    input_series:
+      - series: 'container:memory_working_set:bytes{job="cadvisor", name="hungry"}'
+        values: '950x10'
+      - series: 'container:memory_limit:bytes{job="cadvisor", name="hungry"}'
+        values: '1000x10'
+      - series: 'container:memory_working_set:bytes{job="cadvisor", name="fine"}'
+        values: '500x10'
+      - series: 'container:memory_limit:bytes{job="cadvisor", name="fine"}'
+        values: '1000x10'
+    alert_rule_test:
+      - alertname: ContainerMemoryNearLimit
+        eval_time: 6m
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: cadvisor
+              name: hungry
+            exp_annotations:
+              summary: "Container hungry is near its memory limit"
+              description: "hungry is using 95% of its memory limit and may be OOM-killed."

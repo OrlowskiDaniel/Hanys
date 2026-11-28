@@ -47,6 +47,11 @@ scrape_configs:
   # Per-container metrics from cAdvisor. It also exports metrics about the cAdvisor process
   # itself; only container_* and machine_* series are kept, to limit storage.
   - job_name: cadvisor
+    # cAdvisor stamps every sample with its own collection time. Prometheus doesn't mark
+    # explicitly timestamped series stale when they vanish, so a removed container's last
+    # values (e.g. "unhealthy") lingered for the 5-minute lookback and kept alerts firing.
+    # Using the scrape time instead makes removed containers drop out on the next scrape.
+    honor_timestamps: false
     static_configs:
       - targets: ["cadvisor:8080"]
         labels:

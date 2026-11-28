@@ -20,7 +20,8 @@ param(
     [string] $BaseUrl = 'http://localhost:9090',
     [string] $ExpectedVersion,
     [string] $ExpectedRetentionTime = '30d',
-    [string] $ExpectedRetentionSize = '5GB'
+    [string] $ExpectedRetentionSize = '5GB',
+    [string] $GrafanaUrl = 'http://localhost:3002'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -159,11 +160,17 @@ if (Get-Command docker -ErrorAction SilentlyContinue) {
 }
 
 # 9. Container metrics from cAdvisor, read through the recording rules in rules/containers.yml.
+#    Keyed by container name. While a container is being recreated, the old and new instance
+#    briefly share a name; such names are left out of the comparisons rather than guessed.
+$script:recreating = @{}
 function Get-RuleSeries([string] $Record) {
     $series = @{}
     foreach ($item in (Invoke-PrometheusApi ('/api/v1/query?query=' + [uri]::EscapeDataString($Record))).result) {
-        $series[$item.metric.name] = [double]::Parse($item.value[1], [Globalization.CultureInfo]::InvariantCulture)
+        $name = $item.metric.name
+        if ($series.ContainsKey($name)) { $script:recreating[$name] = $true }
+        $series[$name] = [double]::Parse($item.value[1], [Globalization.CultureInfo]::InvariantCulture)
     }
+    foreach ($name in @($script:recreating.Keys)) { $series.Remove($name) }
     return $series
 }
 
@@ -172,6 +179,11 @@ $cpuByContainer = Get-RuleSeries 'container:cpu_usage:cores'
 $memoryByContainer = Get-RuleSeries 'container:memory_working_set:bytes'
 $healthByContainer = Get-RuleSeries 'container:health_state:value'
 
+foreach ($name in @($script:recreating.Keys)) { $running.Remove($name); $cpuByContainer.Remove($name); $memoryByContainer.Remove($name); $healthByContainer.Remove($name) }
+if ($script:recreating.Count -gt 0) {
+    Write-Host ('{0} {1,-28} {2}' -f '[INFO]', 'Being recreated (skipped)', ($script:recreating.Keys -join ', ')) -ForegroundColor Yellow
+}
+
 $incomplete = @($running.Keys | Where-Object { -not $cpuByContainer.ContainsKey($_) -or -not $memoryByContainer.ContainsKey($_) })
 Write-Check 'Containers reported' ($running.Count -gt 0 -and $incomplete.Count -eq 0) `
     $(if ($incomplete.Count -eq 0) { "$($running.Count) running, each with CPU and memory" } else { "missing CPU/memory: $($incomplete -join ', ')" })
@@ -179,7 +191,7 @@ Write-Check 'Containers reported' ($running.Count -gt 0 -and $incomplete.Count -
 #    Cross-check against the Docker engine: same set of running containers, consistent
 #    health, and memory close to `docker stats` (both are usage minus inactive file cache).
 if (Get-Command docker -ErrorAction SilentlyContinue) {
-    $dockerRunning = @(docker ps --format '{{.Names}}' 2>$null | Where-Object { $_ })
+    $dockerRunning = @(docker ps --format '{{.Names}}' 2>$null | Where-Object { $_ -and -not $script:recreating.ContainsKey($_) })
     if ($LASTEXITCODE -eq 0) {
         $notSeen = @($dockerRunning | Where-Object { -not $running.ContainsKey($_) })
         $notRunning = @($running.Keys | Where-Object { $_ -notin $dockerRunning })
@@ -215,7 +227,33 @@ if (Get-Command docker -ErrorAction SilentlyContinue) {
     }
 }
 
-# 10. Error handling: a malformed query must return a structured error, not a crash.
+# 10. Rules: every recording and alerting rule must evaluate without errors. promtool only
+#     checks syntax; a rule can be valid PromQL and still fail at runtime.
+$groups = (Invoke-PrometheusApi '/api/v1/rules').groups
+$rules = @($groups | ForEach-Object { $_.rules })
+$broken = @($rules | Where-Object { $_.health -eq 'err' })
+$alerting = @($rules | Where-Object { $_.type -eq 'alerting' })
+Write-Check 'Rules evaluate' ($rules.Count -gt 0 -and $broken.Count -eq 0) `
+    $(if ($broken.Count -eq 0) { "$($rules.Count) rules ($($alerting.Count) alerting), no errors" } `
+      else { "failing: $(($broken | ForEach-Object { $_.name }) -join ', ')" })
+$firing = @($alerting | Where-Object { $_.state -eq 'firing' } | ForEach-Object { $_.name })
+#     Firing alerts are reported, not failed: they mean the monitoring is working.
+Write-Host ('{0} {1,-28} {2}' -f '[INFO]', 'Firing alerts', $(if ($firing) { $firing -join ', ' } else { 'none' })) -ForegroundColor Yellow
+
+# 11. Grafana: reachable and running the pinned version. Data source and dashboard
+#     provisioning is checked by Grafana itself at start-up (errors appear in its log).
+try {
+    $grafana = Invoke-RestMethod -Uri "$GrafanaUrl/api/health" -TimeoutSec 10
+    $pinnedGrafana = (Select-String -Path (Join-Path $PSScriptRoot '..\docker-compose.yml') `
+            -Pattern '^\s*image:\s*grafana/grafana:(\S+)\s*$' | Select-Object -First 1).Matches[0].Groups[1].Value
+    Write-Check 'Grafana' ($grafana.database -eq 'ok' -and $grafana.version -eq $pinnedGrafana) `
+        "v$($grafana.version) (expected v$pinnedGrafana), database $($grafana.database)"
+}
+catch {
+    Write-Check 'Grafana' $false "not reachable at ${GrafanaUrl}: $($_.Exception.Message)"
+}
+
+# 12. Error handling: a malformed query must return a structured error, not a crash.
 #    Prometheus answers a PromQL *parse* error with 400 and errorType "bad_data". (422 is
 #    reserved for errors while *executing* a valid query, so it is not expected here.)
 try {

@@ -118,13 +118,40 @@ services:
       - no-new-privileges:true
 
   grafana:
-    image: grafana/grafana:latest
+    # Internal dashboards only; never exposed publicly. Pinned for reproducible deployments.
+    image: grafana/grafana:13.3.1
     container_name: hanys-grafana
     restart: unless-stopped
+    environment:
+      # Only used when Grafana creates its database (first start on an empty volume).
+      # Changing it later has no effect; change the password in the UI instead.
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      # No phoning home from a homelab.
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      # Open straight onto the provisioned infrastructure dashboard.
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/infrastructure.json
     ports:
-      - "127.0.0.1:3001:3000"
+      # 3002, not 3001: Uptime Kuma conventionally uses 3001, and Homepage uses 3000.
+      - "127.0.0.1:3002:3000"
     volumes:
       - grafana_data:/var/lib/grafana
+      # Data source and dashboards as code (deploy/grafana). Read-only: the files are the source of truth.
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/etc/grafana/dashboards:ro
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:3000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
 
 volumes:
   postgres_data:
