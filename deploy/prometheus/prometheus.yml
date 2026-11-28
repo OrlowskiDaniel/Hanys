@@ -44,6 +44,26 @@ scrape_configs:
         labels:
           host: docker-host
 
+  # Per-container metrics from cAdvisor. It also exports metrics about the cAdvisor process
+  # itself; only container_* and machine_* series are kept, to limit storage.
+  - job_name: cadvisor
+    static_configs:
+      - targets: ["cadvisor:8080"]
+        labels:
+          host: docker-host
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: (container|machine)_.+
+        action: keep
+      # Shorter Compose labels: compose_project and compose_service.
+      - regex: container_label_com_docker_compose_(project|service)
+        replacement: compose_$1
+        action: labelmap
+      # Drop the long originals, and the cgroup path (id), which changes every time a
+      # container is recreated and would only multiply series. "name" identifies the container.
+      - regex: container_label_com_docker_compose_(project|service)|id
+        action: labeldrop
+
   # Optional: windows_exporter on a Windows development machine. Off unless a targets file
   # exists, so the Linux homelab has no permanently-down target. To enable it:
   #   Copy-Item prometheus/targets/windows.yml.example prometheus/targets/windows.yml

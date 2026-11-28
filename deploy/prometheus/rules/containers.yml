@@ -1,0 +1,51 @@
+# Recording rules for per-container metrics from cAdvisor.
+#
+# Canonical definitions the .NET monitoring client (Phase 4) reads. Every series carries
+# name, image, compose_project and compose_service. Only named Docker containers are
+# included: name="" is the host's root cgroup, which Node Exporter already covers.
+#
+# Validate and unit-test (from deploy/):
+#   docker compose run --rm --no-deps --entrypoint promtool prometheus check rules /etc/prometheus/rules/containers.yml
+#   docker run --rm -v ./prometheus:/work -w /work/tests --entrypoint promtool prom/prometheus:v3.16.0 test rules containers.test.yml
+
+groups:
+  - name: containers
+    rules:
+      # CPU in cores: 1.0 means one full core, the same scale as `docker stats` (where 100% = one core).
+      - record: container:cpu_usage:cores
+        expr: |
+          sum without (cpu) (
+            rate(container_cpu_usage_seconds_total{job="cadvisor", name!=""}[1m])
+          )
+
+      # Working set is usage minus inactive file cache: memory the kernel can't easily reclaim.
+      # It's what `docker stats` shows as MEM USAGE, and what the OOM killer acts on.
+      - record: container:memory_working_set:bytes
+        expr: container_memory_working_set_bytes{job="cadvisor", name!=""}
+
+      # The container's memory limit, if one is set. cAdvisor reports 0 for "no limit", so
+      # containers without a limit are left out instead of showing a nonsense 0-byte limit.
+      - record: container:memory_limit:bytes
+        expr: container_spec_memory_limit_bytes{job="cadvisor", name!=""} > 0
+
+      # Seconds since the container (re)started. A sudden drop means a restart.
+      - record: container:uptime:seconds
+        expr: time() - container_start_time_seconds{job="cadvisor", name!=""}
+
+      # Docker health check result: 1 healthy, 0 unhealthy or still starting, -1 no health check defined.
+      - record: container:health_state:value
+        expr: container_health_state{job="cadvisor", name!=""}
+
+      # Seconds since cAdvisor last saw the container. Running containers stay within one
+      # scrape interval (observed: ~4s).
+      # A stopped container keeps this series for 15 minutes with a growing value, so the
+      # dashboard can show "stopped 3m ago" instead of the container silently vanishing.
+      - record: container:last_seen_age:seconds
+        expr: |
+          time() - max_over_time(container_last_seen{job="cadvisor", name!=""}[15m])
+
+      # 1 while the container is running, 0 once it has stopped. 30s is two scrape
+      # intervals: one missed scrape doesn't flap the status, and a stop shows within ~30s.
+      # Covers 15 minutes after the stop; see last_seen_age above.
+      - record: container:running:bool
+        expr: container:last_seen_age:seconds < bool 30

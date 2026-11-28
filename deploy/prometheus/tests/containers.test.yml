@@ -1,0 +1,107 @@
+# Unit tests for rules/containers.yml. Run from deploy/:
+#   docker run --rm -v ./prometheus:/work -w /work/tests --entrypoint promtool prom/prometheus:v3.16.0 test rules containers.test.yml
+rule_files:
+  - ../rules/containers.yml
+
+evaluation_interval: 15s
+
+# rate() extrapolation can be off in the last bit (0.7499999999999999 vs 0.75).
+fuzzy_compare: true
+
+tests:
+  # Two CPUs: 0.5 + 0.25 core-seconds per second = 0.75 cores. The root cgroup (name="") is excluded.
+  - name: cpu is summed across CPUs and excludes the root cgroup
+    interval: 15s
+    input_series:
+      - series: 'container_cpu_usage_seconds_total{job="cadvisor", name="app", image="app:1", cpu="cpu00"}'
+        values: '0+7.5x8'
+      - series: 'container_cpu_usage_seconds_total{job="cadvisor", name="app", image="app:1", cpu="cpu01"}'
+        values: '0+3.75x8'
+      - series: 'container_cpu_usage_seconds_total{job="cadvisor", name="", image="", cpu="cpu00"}'
+        values: '0+15x8'
+    promql_expr_test:
+      - expr: container:cpu_usage:cores
+        eval_time: 2m
+        exp_samples:
+          - labels: 'container:cpu_usage:cores{job="cadvisor", name="app", image="app:1"}'
+            value: 0.75
+
+  - name: containers without a memory limit have no limit series
+    interval: 15s
+    input_series:
+      - series: 'container_spec_memory_limit_bytes{job="cadvisor", name="limited"}'
+        values: '536870912x4'
+      - series: 'container_spec_memory_limit_bytes{job="cadvisor", name="unlimited"}'
+        values: '0x4'
+    promql_expr_test:
+      - expr: container:memory_limit:bytes
+        eval_time: 30s
+        exp_samples:
+          - labels: 'container:memory_limit:bytes{job="cadvisor", name="limited"}'
+            value: 536870912
+
+  # "running" was last seen at the current time. "stopped" was last seen at t=60s and then
+  # disappeared from scrapes (the _ samples), so at t=5m it was last seen 240s ago.
+  - name: stopped containers stay visible with a growing last-seen age
+    interval: 15s
+    input_series:
+      - series: 'container_last_seen{job="cadvisor", name="running"}'
+        values: '0+15x20'
+      - series: 'container_last_seen{job="cadvisor", name="stopped"}'
+        values: '0+15x4 _x16'
+    promql_expr_test:
+      - expr: container:last_seen_age:seconds
+        eval_time: 5m
+        exp_samples:
+          - labels: 'container:last_seen_age:seconds{job="cadvisor", name="running"}'
+            value: 0
+          - labels: 'container:last_seen_age:seconds{job="cadvisor", name="stopped"}'
+            value: 240
+      - expr: container:running:bool
+        eval_time: 5m
+        exp_samples:
+          - labels: 'container:running:bool{job="cadvisor", name="running"}'
+            value: 1
+          - labels: 'container:running:bool{job="cadvisor", name="stopped"}'
+            value: 0
+
+  # Boundary of the 30s threshold: one missed scrape (age 15s) is still running;
+  # two missed scrapes (age 30s) count as stopped.
+  - name: one missed scrape does not mark a container stopped
+    interval: 15s
+    input_series:
+      - series: 'container_last_seen{job="cadvisor", name="blip"}'
+        values: '0+15x4 _ _'
+    promql_expr_test:
+      - expr: container:running:bool
+        eval_time: 75s
+        exp_samples:
+          - labels: 'container:running:bool{job="cadvisor", name="blip"}'
+            value: 1
+      - expr: container:running:bool
+        eval_time: 90s
+        exp_samples:
+          - labels: 'container:running:bool{job="cadvisor", name="blip"}'
+            value: 0
+
+  - name: stopped containers drop out after 15 minutes
+    interval: 15s
+    input_series:
+      - series: 'container_last_seen{job="cadvisor", name="stopped"}'
+        values: '0+15x4 _x80'
+    promql_expr_test:
+      - expr: container:running:bool
+        eval_time: 17m
+        exp_samples: []
+
+  - name: uptime is time since start
+    interval: 15s
+    input_series:
+      - series: 'container_start_time_seconds{job="cadvisor", name="app"}'
+        values: '30x8'
+    promql_expr_test:
+      - expr: container:uptime:seconds
+        eval_time: 2m
+        exp_samples:
+          - labels: 'container:uptime:seconds{job="cadvisor", name="app"}'
+            value: 90
