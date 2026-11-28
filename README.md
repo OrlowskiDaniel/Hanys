@@ -112,7 +112,48 @@ The Blazor portfolio is available at `/`, with About, Skills, Projects, and Cont
 
 The ASP.NET Core host loads `appsettings.json`, the environment-specific `appsettings.{Environment}.json`, environment variables, and command-line arguments using the standard .NET configuration providers. Environment variables use double underscores for nested settings, for example `Logging__LogLevel__Default=Debug`. Do not put secrets in committed settings files.
 
-The host writes structured JSON logs to the console. Liveness and readiness checks are available at `/health/live` and `/health/ready`; both currently report application process health, with dependency checks to be added as integrations are implemented.
+The host writes structured JSON logs to the console. Liveness and readiness checks are available at `/health/live` and `/health/ready`; readiness also checks the database.
+
+## Database (PostgreSQL + EF Core)
+
+The app uses EF Core with Npgsql. The `ApplicationDbContext`, entity configurations and migrations are in `src/Hanys.Infrastructure/Persistence/`. Tables and columns use `snake_case`.
+
+### Connection string
+
+The app reads `ConnectionStrings:Hanys` and refuses to start if it is missing. Never put it in a committed settings file.
+
+Locally, with the Docker Compose Postgres running, store it in user secrets. Use the values from `deploy/.env`:
+
+```powershell
+dotnet user-secrets set "ConnectionStrings:Hanys" "Host=localhost;Port=15432;Database=hanys;Username=hanys;Password=<POSTGRES_PASSWORD>" --project src/Hanys.Web
+```
+
+In containers, set the `ConnectionStrings__Hanys` environment variable instead.
+
+Other settings live under `Database` in `appsettings.json`: `ApplyMigrationsOnStartup`, `CommandTimeoutSeconds` and `MaxRetryCount`. Transient connection failures are retried.
+
+### Migrations
+
+`Database:ApplyMigrationsOnStartup` is `true` in Development, so `dotnet run` brings the schema up to date. It is `false` by default everywhere else.
+
+The EF Core CLI is pinned as a local tool:
+
+```powershell
+dotnet tool restore
+
+# Add a migration after changing entities or configurations
+dotnet ef migrations add <Name> --project src/Hanys.Infrastructure --startup-project src/Hanys.Infrastructure --output-dir Persistence/Migrations
+
+# Apply migrations manually (reads the ConnectionStrings__Hanys environment variable)
+$env:ConnectionStrings__Hanys = "Host=localhost;Port=15432;Database=hanys;Username=hanys;Password=<POSTGRES_PASSWORD>"
+dotnet ef database update --project src/Hanys.Infrastructure --startup-project src/Hanys.Infrastructure
+```
+
+`/health/ready` includes a `database` check. It returns `503` when PostgreSQL is unreachable.
+
+### Tests
+
+`tests/Hanys.IntegrationTests` starts a throwaway `postgres:17-alpine` container with Testcontainers, so Docker must be running. The tests apply the migrations and check relationships, constraints and the readiness endpoint.
 
 ## Security notes
 
