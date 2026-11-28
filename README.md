@@ -66,9 +66,40 @@ These host ports can be changed in `deploy/docker-compose.yml`. PostgreSQL still
 
 ### 3. Check Prometheus
 
-Open http://localhost:9090/targets.
+Run the verification script from the repository root:
 
-If the Windows Exporter is installed and running, the `windows` target should become `UP`. The Prometheus scrape target is configured in `deploy/prometheus/prometheus.yml`.
+```powershell
+./deploy/prometheus/verify.ps1
+```
+
+It checks readiness, the running version, retention settings, that every target is up, and that instant queries, range queries and error responses work through the HTTP API. It exits with code 1 if anything fails. You can also browse the targets at http://localhost:9090/targets.
+
+The `windows` target needs [windows_exporter](https://github.com/prometheus-community/windows_exporter) running on the host (port 9182).
+
+**Configuration** (`deploy/prometheus/prometheus.yml`):
+
+| Setting | Value | Why |
+|---|---|---|
+| `scrape_interval` | 15s | Smooth dashboards at low storage cost |
+| `scrape_timeout` | 10s | A slow target is marked down instead of overlapping the next scrape |
+| `prometheus` job | 30s | Prometheus's own metrics change slowly |
+
+Retention is set by command-line flags in `docker-compose.yml`. By default it keeps 30 days, capped at 5 GiB, and whichever limit is hit first wins. You can override both with `PROMETHEUS_RETENTION_TIME` and `PROMETHEUS_RETENTION_SIZE` in `deploy/.env`.
+
+After editing the config, validate it and reload it without a restart:
+
+```powershell
+docker compose run --rm --no-deps --entrypoint promtool prometheus check config /etc/prometheus/prometheus.yml
+docker compose kill -s SIGHUP prometheus
+```
+
+Changing retention flags requires recreating the container. The data volume is kept.
+
+```powershell
+docker compose up -d --no-deps prometheus
+```
+
+The image is pinned (`prom/prometheus:v3.16.0`). To upgrade, change the tag on purpose and re-run `verify.ps1`.
 
 ### 4. Configure Grafana
 

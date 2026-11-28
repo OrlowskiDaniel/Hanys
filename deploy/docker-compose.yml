@@ -19,16 +19,28 @@ services:
       retries: 5
 
   prometheus:
-    image: prom/prometheus:latest
+    # Pinned for reproducible deployments. Upgrade deliberately and re-run deploy/prometheus/verify.ps1.
+    image: prom/prometheus:v3.16.0
     container_name: hanys-prometheus
     restart: unless-stopped
+    # Overriding the command replaces the image defaults, so config and storage paths are repeated here.
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      # Whichever limit is reached first wins: old blocks are dropped by age or to stay under the size cap.
+      - --storage.tsdb.retention.time=${PROMETHEUS_RETENTION_TIME:-30d}
+      - --storage.tsdb.retention.size=${PROMETHEUS_RETENTION_SIZE:-5GB}
     ports:
       - "127.0.0.1:9090:9090"
     volumes:
       - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus_data:/prometheus
-    depends_on:
-      - postgres
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:9090/-/ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
 
   grafana:
     image: grafana/grafana:latest
