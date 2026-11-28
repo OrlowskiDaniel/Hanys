@@ -101,6 +101,34 @@ docker compose up -d --no-deps prometheus
 
 The image is pinned (`prom/prometheus:v3.16.0`). To upgrade, change the tag on purpose and re-run `verify.ps1`.
 
+### Host metrics (Node Exporter)
+
+Node Exporter (`prom/node-exporter:v1.12.1`) reports CPU, memory, disk and uptime for the machine running the Docker engine. It isn't published on a host port; only Prometheus reaches it, over the Compose network. It runs read-only as `nobody` with all Linux capabilities dropped, and gets a read-only view of the host filesystem.
+
+| Environment | What Node Exporter measures |
+|---|---|
+| Linux homelab | The server itself, with `/` as the primary disk. Set `NODE_EXPORTER_ROOTFS_MOUNT_OPTIONS=ro,rslave` in `deploy/.env`. |
+| Docker Desktop (Windows) | The WSL2 VM that runs Docker: its CPUs, its memory and Docker's virtual disk. Windows itself is covered by the `windows` job. |
+
+The app reads these **recording rules** (`deploy/prometheus/rules/host.yml`) instead of raw metrics, so the PromQL is defined in one place:
+
+| Series | Meaning |
+|---|---|
+| `instance:node_cpu_utilisation:ratio` | Share of CPU time not idle over the last minute, averaged over all cores (0–1) |
+| `instance:node_memory_used:bytes` / `…_total:bytes` / `…_utilisation:ratio` | Used means total minus `MemAvailable`, so reclaimable cache counts as free |
+| `instance:node_disk_primary_used:bytes` / `…_total:bytes` / `…_utilisation:ratio` | `/` on Linux, or Docker Desktop's data disk as a fallback |
+| `instance:node_uptime:seconds` | Time since boot |
+
+The rules have unit tests. Run them from `deploy/` after changing the rules:
+
+```powershell
+docker run --rm -v ./prometheus:/work -w /work/tests --entrypoint promtool prom/prometheus:v3.16.0 test rules host.test.yml
+```
+
+`verify.ps1` checks each rule returns a plausible value, and checks the CPU count and memory against `docker info`.
+
+Some collectors (for example `zfs`, `mdadm`, `bonding`, `rapl`) report `node_scrape_collector_success 0` when the hardware or kernel feature isn't there. That's expected, especially under Docker Desktop.
+
 ### 4. Configure Grafana
 
 Open http://localhost:3001 and sign in. On a fresh Grafana installation, the initial credentials are commonly `admin` / `admin`; change the password when prompted.

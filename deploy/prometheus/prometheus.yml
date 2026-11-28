@@ -21,6 +21,10 @@ global:
   external_labels:
     environment: homelab
 
+# Recording rules: canonical CPU/memory/disk/uptime definitions used by the app.
+rule_files:
+  - /etc/prometheus/rules/*.yml
+
 scrape_configs:
   # Prometheus's own health (scrape duration, TSDB size, rule evaluation).
   # It changes slowly, so it's scraped less often.
@@ -31,9 +35,18 @@ scrape_configs:
         labels:
           host: prometheus
 
-  # Host metrics from windows_exporter on the development machine (Windows 11).
+  # Host metrics from Node Exporter, for the machine running the Docker engine.
+  # On the Linux homelab that is the server itself. Under Docker Desktop it is the WSL2 VM
+  # that hosts Docker (its CPUs, memory and virtual disk), not Windows; see the windows job.
+  - job_name: node
+    static_configs:
+      - targets: ["node-exporter:9100"]
+        labels:
+          host: docker-host
+
+  # Host metrics from windows_exporter on the Windows development machine itself.
   # host.docker.internal reaches the host from Docker Desktop containers.
-  # On the Linux homelab this is replaced by Node Exporter (Phase 3).
+  # Not used on the Linux homelab.
   - job_name: windows
     static_configs:
       - targets: ["host.docker.internal:9182"]

@@ -1,0 +1,88 @@
+# Unit tests for rules/host.yml. Run from deploy/:
+#   docker run --rm -v ./prometheus:/work -w /work/tests --entrypoint promtool prom/prometheus:v3.16.0 test rules host.test.yml
+rule_files:
+  - ../rules/host.yml
+
+evaluation_interval: 15s
+
+tests:
+  # Two cores. Core 0 is idle half the time, core 1 a quarter of the time:
+  # average idle = (0.5 + 0.25) / 2 = 0.375, so utilisation = 0.625.
+  - name: cpu utilisation averages idle time across cores
+    interval: 15s
+    input_series:
+      - series: 'node_cpu_seconds_total{job="node", instance="h:9100", cpu="0", mode="idle"}'
+        values: '0+7.5x8'
+      - series: 'node_cpu_seconds_total{job="node", instance="h:9100", cpu="1", mode="idle"}'
+        values: '0+3.75x8'
+      - series: 'node_cpu_seconds_total{job="node", instance="h:9100", cpu="0", mode="user"}'
+        values: '0+7.5x8'
+    promql_expr_test:
+      - expr: instance:node_cpu_utilisation:ratio
+        eval_time: 2m
+        exp_samples:
+          - labels: 'instance:node_cpu_utilisation:ratio{job="node", instance="h:9100"}'
+            value: 0.625
+
+  - name: memory used excludes reclaimable cache
+    interval: 15s
+    input_series:
+      - series: 'node_memory_MemTotal_bytes{job="node", instance="h:9100"}'
+        values: '1000x4'
+      - series: 'node_memory_MemAvailable_bytes{job="node", instance="h:9100"}'
+        values: '750x4'
+    promql_expr_test:
+      - expr: instance:node_memory_used:bytes
+        eval_time: 30s
+        exp_samples:
+          - labels: 'instance:node_memory_used:bytes{job="node", instance="h:9100"}'
+            value: 250
+      - expr: instance:node_memory_utilisation:ratio
+        eval_time: 30s
+        exp_samples:
+          - labels: 'instance:node_memory_utilisation:ratio{job="node", instance="h:9100"}'
+            value: 0.25
+
+  - name: primary disk is the root filesystem on Linux
+    interval: 15s
+    input_series:
+      - series: 'node_filesystem_size_bytes{job="node", instance="h:9100", mountpoint="/", device="/dev/sda1", fstype="ext4"}'
+        values: '1000x4'
+      - series: 'node_filesystem_avail_bytes{job="node", instance="h:9100", mountpoint="/", device="/dev/sda1", fstype="ext4"}'
+        values: '600x4'
+      # Must be ignored when "/" exists.
+      - series: 'node_filesystem_size_bytes{job="node", instance="h:9100", mountpoint="/data", device="/dev/sdb1", fstype="ext4"}'
+        values: '9000x4'
+    promql_expr_test:
+      - expr: instance:node_disk_primary_utilisation:ratio
+        eval_time: 30s
+        exp_samples:
+          - labels: 'instance:node_disk_primary_utilisation:ratio{job="node", instance="h:9100", mountpoint="/", device="/dev/sda1", fstype="ext4"}'
+            value: 0.4
+
+  - name: primary disk falls back to the Docker Desktop data disk
+    interval: 15s
+    input_series:
+      - series: 'node_filesystem_size_bytes{job="node", instance="h:9100", mountpoint="/mnt/docker-desktop-disk", device="/dev/sde", fstype="ext4"}'
+        values: '2000x4'
+      - series: 'node_filesystem_avail_bytes{job="node", instance="h:9100", mountpoint="/mnt/docker-desktop-disk", device="/dev/sde", fstype="ext4"}'
+        values: '1500x4'
+    promql_expr_test:
+      - expr: instance:node_disk_primary_used:bytes
+        eval_time: 30s
+        exp_samples:
+          - labels: 'instance:node_disk_primary_used:bytes{job="node", instance="h:9100", mountpoint="/mnt/docker-desktop-disk", device="/dev/sde", fstype="ext4"}'
+            value: 500
+
+  - name: uptime is time since boot
+    interval: 15s
+    input_series:
+      # Booted 100s before the epoch the test clock starts at.
+      - series: 'node_boot_time_seconds{job="node", instance="h:9100"}'
+        values: '-100x8'
+    promql_expr_test:
+      - expr: instance:node_uptime:seconds
+        eval_time: 1m
+        exp_samples:
+          - labels: 'instance:node_uptime:seconds{job="node", instance="h:9100"}'
+            value: 160
