@@ -74,7 +74,15 @@ Run the verification script from the repository root:
 
 It checks readiness, the running version, retention settings, that every target is up, and that instant queries, range queries and error responses work through the HTTP API. It exits with code 1 if anything fails. You can also browse the targets at http://localhost:9090/targets.
 
-The `windows` target needs [windows_exporter](https://github.com/prometheus-community/windows_exporter) running on the host (port 9182).
+The script reads the expected Prometheus version from the image tag in `docker-compose.yml`. It always requires the `prometheus` and `node` jobs.
+
+**Optional: Windows host metrics.** On a Windows dev machine running [windows_exporter](https://github.com/prometheus-community/windows_exporter) (port 9182), enable the `windows` job from `deploy/`:
+
+```powershell
+Copy-Item prometheus/targets/windows.yml.example prometheus/targets/windows.yml
+```
+
+Prometheus picks it up within 30 seconds, without a restart. `windows.yml` is gitignored because it's per machine. Without it, the job has no targets, so the Linux homelab never has a target that is always down.
 
 **Configuration** (`deploy/prometheus/prometheus.yml`):
 
@@ -100,6 +108,33 @@ docker compose up -d --no-deps prometheus
 ```
 
 The image is pinned (`prom/prometheus:v3.16.0`). To upgrade, change the tag on purpose and re-run `verify.ps1`.
+### Host metrics (Node Exporter)
+
+Node Exporter (`prom/node-exporter:v1.12.1`) reports CPU, memory, disk and uptime for the machine running the Docker engine. It isn't published on a host port; only Prometheus reaches it, over the Compose network. It runs read-only as `nobody` with all Linux capabilities dropped, and gets a read-only view of the host filesystem.
+
+| Environment | What Node Exporter measures |
+|---|---|
+| Linux homelab | The server itself, with `/` as the primary disk. Set `NODE_EXPORTER_ROOTFS_MOUNT_OPTIONS=ro,rslave` in `deploy/.env`. |
+| Docker Desktop (Windows) | The WSL2 VM that runs Docker: its CPUs, its memory and Docker's virtual disk. Windows itself is covered by the optional `windows` job. |
+
+The app reads these **recording rules** (`deploy/prometheus/rules/host.yml`) instead of raw metrics, so the PromQL is defined in one place:
+
+| Series | Meaning |
+|---|---|
+| `instance:node_cpu_utilisation:ratio` | Share of CPU time not idle over the last minute, averaged over all cores (0–1) |
+| `instance:node_memory_used:bytes` / `…_total:bytes` / `…_utilisation:ratio` | Used means total minus `MemAvailable`, so reclaimable cache counts as free |
+| `instance:node_disk_primary_used:bytes` / `…_total:bytes` / `…_utilisation:ratio` | `/` on Linux, or Docker Desktop's data disk as a fallback |
+| `instance:node_uptime:seconds` | Time since boot |
+
+The rules have unit tests. Run them from `deploy/` after changing the rules:
+
+```powershell
+docker run --rm -v ./prometheus:/work -w /work/tests --entrypoint promtool prom/prometheus:v3.16.0 test rules host.test.yml
+```
+
+`verify.ps1` checks each rule returns a plausible value, and checks the CPU count and memory against `docker info`.
+
+Some collectors (for example `zfs`, `mdadm`, `bonding`, `rapl`) report `node_scrape_collector_success 0` when the hardware or kernel feature isn't there. That's expected, especially under Docker Desktop.
 
 ### 4. Configure Grafana
 

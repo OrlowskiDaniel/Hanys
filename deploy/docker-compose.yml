@@ -34,6 +34,8 @@ services:
       - "127.0.0.1:9090:9090"
     volumes:
       - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/rules:/etc/prometheus/rules:ro
+      - ./prometheus/targets:/etc/prometheus/targets:ro
       - prometheus_data:/prometheus
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://localhost:9090/-/ready"]
@@ -41,7 +43,43 @@ services:
       timeout: 5s
       retries: 5
       start_period: 15s
-
+  node-exporter:
+    # Host metrics: CPU, memory, filesystems, uptime. Pinned; see deploy/prometheus/verify.ps1 after upgrades.
+    image: prom/node-exporter:v1.12.1
+    container_name: hanys-node-exporter
+    restart: unless-stopped
+    command:
+      # Read /proc, /sys and filesystems from the host mount below instead of the container's own.
+      - --path.rootfs=/host
+      # Hardware a homelab practically never has. Disabled so they don't show up as failed
+      # collectors. Others that may fail (zfs, mdadm, bonding, dmi, rapl) stay on because
+      # real homelab hardware may support them.
+      - --no-collector.infiniband
+      - --no-collector.tapestats
+      - --no-collector.bcachefs
+      - --no-collector.ipvs
+    # See host processes, so process and CPU statistics describe the host rather than this container.
+    pid: host
+    volumes:
+      # Read-only view of the host. On a Linux host set NODE_EXPORTER_ROOTFS_MOUNT_OPTIONS=ro,rslave
+      # so filesystems mounted after start-up are picked up. Docker Desktop doesn't support rslave.
+      - /:/host:${NODE_EXPORTER_ROOTFS_MOUNT_OPTIONS:-ro}
+    # Not published to the host: only Prometheus reaches it, over the Compose network.
+    expose:
+      - "9100"
+    # Least privilege. It only reads files and serves HTTP as the unprivileged 'nobody' user.
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      # The small landing page, not /metrics: --spider hangs up after the headers, which would
+      # cut off the large metrics response and log a "broken pipe" error on every check.
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:9100/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
   grafana:
     image: grafana/grafana:latest
     container_name: hanys-grafana

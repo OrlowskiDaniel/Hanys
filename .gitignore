@@ -54,3 +54,6 @@ Desktop.ini
 
 # Docker local overrides and generated volumes
 docker-compose.override.yml
+
+# Per-machine Prometheus scrape targets (see deploy/prometheus/targets/*.example)
+deploy/prometheus/targets/*.yml
