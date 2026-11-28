@@ -1,5 +1,6 @@
 using Hanys.Application;
 using Hanys.Infrastructure;
+using Hanys.Infrastructure.Persistence;
 using Hanys.Web;
 using Hanys.Web.Components;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
@@ -26,7 +27,8 @@ builder.Services.AddProblemDetails(options =>
         context.ProblemDetails.Extensions["traceId"] = context.HttpContext.TraceIdentifier;
 });
 builder.Services.AddHealthChecks()
-    .AddCheck("self", () => HealthCheckResult.Healthy(), tags: ["live", "ready"]);
+    .AddCheck("self", () => HealthCheckResult.Healthy(), tags: ["live", "ready"])
+    .AddDbContextCheck<ApplicationDbContext>("database", tags: ["ready"]);
 
 var app = builder.Build();
 
@@ -47,7 +49,9 @@ app.MapStaticAssets();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 
-app.Run();
+await app.Services.InitializeDatabaseAsync();
+
+await app.RunAsync();
 
 static HealthCheckOptions CreateHealthCheckOptions(string tag) => new()
 {
