@@ -1,25 +1,54 @@
+using Hanys.Domain.Common;
+using Hanys.Domain.ValueObjects;
+
 namespace Hanys.Domain.Entities;
 
-/// <summary>A point-in-time resource snapshot for a <see cref="ServiceNode"/>.</summary>
+/// <summary>An immutable, point-in-time resource snapshot for a <see cref="ServiceNode"/>.</summary>
 public sealed class ServerMetric
 {
-    public long Id { get; init; }
+    private ServerMetric()
+    {
+        // Required by EF Core.
+    }
 
-    public Guid ServiceNodeId { get; set; }
+    public long Id { get; private set; }
 
-    public ServiceNode? ServiceNode { get; set; }
+    public Guid ServiceNodeId { get; private set; }
 
-    public DateTimeOffset RecordedAtUtc { get; init; }
+    public DateTimeOffset RecordedAtUtc { get; private set; }
 
-    public double CpuUsagePercent { get; init; }
+    public Percentage CpuUsage { get; private set; }
 
-    public long MemoryUsedBytes { get; init; }
+    public ResourceUsage Memory { get; private set; } = null!;
 
-    public long MemoryTotalBytes { get; init; }
+    public ResourceUsage Disk { get; private set; } = null!;
 
-    public long DiskUsedBytes { get; init; }
+    public TimeSpan Uptime { get; private set; }
 
-    public long DiskTotalBytes { get; init; }
+    public static ServerMetric Record(
+        Guid serviceNodeId,
+        DateTimeOffset recordedAtUtc,
+        Percentage cpuUsage,
+        ResourceUsage memory,
+        ResourceUsage disk,
+        TimeSpan uptime)
+    {
+        ArgumentNullException.ThrowIfNull(memory);
+        ArgumentNullException.ThrowIfNull(disk);
 
-    public long UptimeSeconds { get; init; }
+        if (uptime < TimeSpan.Zero)
+        {
+            throw new DomainValidationException("Uptime cannot be negative.");
+        }
+
+        return new ServerMetric
+        {
+            ServiceNodeId = Guard.NotEmpty(serviceNodeId, "Service node id"),
+            RecordedAtUtc = Guard.Utc(recordedAtUtc, nameof(recordedAtUtc)),
+            CpuUsage = cpuUsage,
+            Memory = memory,
+            Disk = disk,
+            Uptime = uptime
+        };
+    }
 }

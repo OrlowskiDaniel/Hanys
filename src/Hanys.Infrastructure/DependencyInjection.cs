@@ -1,4 +1,8 @@
+using Hanys.Application.Features.Metrics;
+using Hanys.Application.Interfaces.Persistence;
+using Hanys.Infrastructure.BackgroundJobs;
 using Hanys.Infrastructure.Persistence;
+using Hanys.Infrastructure.Persistence.Repositories;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -11,6 +15,7 @@ public static class DependencyInjection
     {
         services.AddHttpClient();
         services.AddPersistence();
+        services.AddBackgroundJobs();
         return services;
     }
 
@@ -35,5 +40,29 @@ public static class DependencyInjection
 
         services.AddDbContext<ApplicationDbContext>((serviceProvider, builder) =>
             builder.UseHanysNpgsql(serviceProvider.GetRequiredService<IOptions<DatabaseOptions>>().Value));
+
+        services.AddScoped<IUnitOfWork>(serviceProvider => serviceProvider.GetRequiredService<ApplicationDbContext>());
+        services.AddScoped<IProjectRepository, ProjectRepository>();
+        services.AddScoped<IServiceNodeRepository, ServiceNodeRepository>();
+        services.AddScoped<IServerMetricRepository, ServerMetricRepository>();
+    }
+
+    private static void AddBackgroundJobs(this IServiceCollection services)
+    {
+        services.AddOptions<MetricRetentionOptions>()
+            .BindConfiguration(MetricRetentionOptions.SectionName)
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<MetricRetentionOptions>, MetricRetentionOptionsValidator>();
+
+        services.AddHostedService<MetricRetentionBackgroundService>();
+    }
+
+    private sealed class MetricRetentionOptionsValidator : IValidateOptions<MetricRetentionOptions>
+    {
+        public ValidateOptionsResult Validate(string? name, MetricRetentionOptions options)
+        {
+            var errors = options.Validate().ToList();
+            return errors.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(errors);
+        }
     }
 }

@@ -151,6 +151,20 @@ dotnet ef database update --project src/Hanys.Infrastructure --startup-project s
 
 `/health/ready` includes a `database` check. It returns `503` when PostgreSQL is unreachable.
 
+### Domain model
+
+- `Project`: a portfolio entry, with a unique slug and an ordering for display.
+- `ServiceNode`: a node in the homelab topology. Nodes form a tree, and the domain rejects cycles. You can't delete a node that still has children.
+- `ServerMetric`: an immutable snapshot of CPU, memory, disk and uptime for one node. It's deleted together with its node.
+
+Entities are created through factory methods and changed through methods that enforce their rules. Invalid input throws `DomainValidationException`. The value objects are `Slug`, `Percentage` and `ResourceUsage`. Database check constraints back up the metric rules.
+
+Repository interfaces live in `Hanys.Application/Interfaces/Persistence`, and the EF Core implementations are in `Hanys.Infrastructure/Persistence/Repositories`. Call `IUnitOfWork.SaveChangesAsync` to commit changes.
+
+### Metric retention
+
+A background service deletes raw metrics older than `MetricRetention:RawRetention`, 30 days by default. It runs at startup and then every `PurgeInterval` (6 hours by default), deleting in batches of `BatchSize` rows so it never holds long locks. A BRIN index on `recorded_at_utc` keeps the age lookup cheap. Set `MetricRetention:Enabled` to `false` to turn the purge off.
+
 ### Tests
 
 `tests/Hanys.IntegrationTests` starts a throwaway `postgres:17-alpine` container with Testcontainers, so Docker must be running. The tests apply the migrations and check relationships, constraints and the readiness endpoint.
