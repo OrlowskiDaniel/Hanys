@@ -17,6 +17,12 @@ internal sealed class ServiceNodeRepository(ApplicationDbContext dbContext) : IS
             await WithChildren().SingleOrDefaultAsync(node => node.Slug == slug, cancellationToken),
             cancellationToken);
 
+    public async Task<Guid?> FindIdBySlugAsync(Slug slug, CancellationToken cancellationToken = default) =>
+        await dbContext.ServiceNodes
+            .Where(node => node.Slug == slug)
+            .Select(node => (Guid?)node.Id)
+            .SingleOrDefaultAsync(cancellationToken);
+
     public async Task<IReadOnlyList<ServiceNode>> ListAsync(CancellationToken cancellationToken = default) =>
         await dbContext.ServiceNodes
             .AsNoTracking()

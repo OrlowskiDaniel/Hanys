@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.RegularExpressions;
 using Hanys.Domain.Common;
 
@@ -13,30 +14,42 @@ public sealed partial record Slug
     public string Value { get; }
 
     /// <summary>Trims and lowercases <paramref name="value"/>, then validates it.</summary>
+    /// <exception cref="DomainValidationException">The value is not a valid slug.</exception>
     public static Slug Create(string? value)
     {
-        var normalized = value?.Trim().ToLowerInvariant();
+        var normalized = Normalize(value);
+        var error = Validate(normalized);
+        return error is null ? new Slug(normalized!) : throw new DomainValidationException(error);
+    }
 
+    /// <summary>Like <see cref="Create"/>, but returns <see langword="false"/> instead of throwing.</summary>
+    public static bool TryCreate(string? value, [NotNullWhen(true)] out Slug? slug)
+    {
+        var normalized = Normalize(value);
+        slug = Validate(normalized) is null ? new Slug(normalized!) : null;
+        return slug is not null;
+    }
+
+    public override string ToString() => Value;
+
+    private static string? Normalize(string? value) => value?.Trim().ToLowerInvariant();
+
+    private static string? Validate(string? normalized)
+    {
         if (string.IsNullOrEmpty(normalized))
         {
-            throw new DomainValidationException("Slug is required.");
+            return "Slug is required.";
         }
 
         if (normalized.Length > MaxLength)
         {
-            throw new DomainValidationException($"Slug must be at most {MaxLength} characters.");
+            return $"Slug must be at most {MaxLength} characters.";
         }
 
-        if (!Pattern().IsMatch(normalized))
-        {
-            throw new DomainValidationException(
-                "Slug may only contain lowercase letters, digits and single hyphens between them.");
-        }
-
-        return new Slug(normalized);
+        return Pattern().IsMatch(normalized)
+            ? null
+            : "Slug may only contain lowercase letters, digits and single hyphens between them.";
     }
-
-    public override string ToString() => Value;
 
     [GeneratedRegex("^[a-z0-9]+(?:-[a-z0-9]+)*$", RegexOptions.CultureInvariant)]
     private static partial Regex Pattern();

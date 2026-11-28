@@ -1,0 +1,105 @@
+using Hanys.Application.Interfaces.Persistence;
+using Hanys.Domain.Entities;
+using Hanys.Domain.ValueObjects;
+
+namespace Hanys.UnitTests.Application;
+
+internal sealed class InMemoryProjectRepository : IProjectRepository
+{
+    public List<Project> Items { get; } = [];
+
+    public Task<Project?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Items.SingleOrDefault(project => project.Id == id));
+
+    public Task<Project?> GetBySlugAsync(Slug slug, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Items.SingleOrDefault(project => project.Slug == slug));
+
+    public Task<IReadOnlyList<Project>> ListAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<Project>>(
+            Items.OrderBy(project => project.DisplayOrder).ThenBy(project => project.Name).ToList());
+
+    public Task<bool> SlugExistsAsync(Slug slug, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Items.Any(project => project.Slug == slug));
+
+    public void Add(Project project) => Items.Add(project);
+
+    public void Remove(Project project) => Items.Remove(project);
+}
+
+internal sealed class InMemoryServiceNodeRepository : IServiceNodeRepository
+{
+    public List<ServiceNode> Items { get; } = [];
+
+    public Task<ServiceNode?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Items.SingleOrDefault(node => node.Id == id));
+
+    public Task<ServiceNode?> GetBySlugAsync(Slug slug, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Items.SingleOrDefault(node => node.Slug == slug));
+
+    public Task<Guid?> FindIdBySlugAsync(Slug slug, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Items.SingleOrDefault(node => node.Slug == slug)?.Id);
+
+    public Task<IReadOnlyList<ServiceNode>> ListAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<ServiceNode>>(Items.OrderBy(node => node.Name).ToList());
+
+    public Task<bool> SlugExistsAsync(Slug slug, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Items.Any(node => node.Slug == slug));
+
+    public void Add(ServiceNode node) => Items.Add(node);
+
+    public void Remove(ServiceNode node) => Items.Remove(node);
+}
+
+internal sealed class InMemoryServerMetricRepository : IServerMetricRepository
+{
+    public List<ServerMetric> Items { get; } = [];
+
+    public List<(DateTimeOffset From, DateTimeOffset To)> RangeQueries { get; } = [];
+
+    public void Add(ServerMetric metric) => Items.Add(metric);
+
+    public void AddRange(IEnumerable<ServerMetric> metrics) => Items.AddRange(metrics);
+
+    public Task<ServerMetric?> GetLatestAsync(Guid serviceNodeId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Items
+            .Where(metric => metric.ServiceNodeId == serviceNodeId)
+            .MaxBy(metric => metric.RecordedAtUtc));
+
+    public Task<IReadOnlyList<ServerMetric>> GetRangeAsync(
+        Guid serviceNodeId,
+        DateTimeOffset fromUtc,
+        DateTimeOffset toUtc,
+        CancellationToken cancellationToken = default)
+    {
+        RangeQueries.Add((fromUtc, toUtc));
+        return Task.FromResult<IReadOnlyList<ServerMetric>>(Items
+            .Where(metric => metric.ServiceNodeId == serviceNodeId
+                && metric.RecordedAtUtc >= fromUtc
+                && metric.RecordedAtUtc < toUtc)
+            .OrderBy(metric => metric.RecordedAtUtc)
+            .ToList());
+    }
+
+    public Task<int> DeleteRecordedBeforeAsync(DateTimeOffset cutoffUtc, int batchSize, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException();
+}
+
+internal sealed class FakeUnitOfWork : IUnitOfWork
+{
+    public int SaveCount { get; private set; }
+
+    /// <summary>When set, the next save throws this instead of succeeding.</summary>
+    public Exception? FailNextSaveWith { get; set; }
+
+    public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+    {
+        if (FailNextSaveWith is { } exception)
+        {
+            FailNextSaveWith = null;
+            throw exception;
+        }
+
+        SaveCount++;
+        return Task.FromResult(1);
+    }
+}

@@ -41,7 +41,7 @@ public static class DependencyInjection
         services.AddDbContext<ApplicationDbContext>((serviceProvider, builder) =>
             builder.UseHanysNpgsql(serviceProvider.GetRequiredService<IOptions<DatabaseOptions>>().Value));
 
-        services.AddScoped<IUnitOfWork>(serviceProvider => serviceProvider.GetRequiredService<ApplicationDbContext>());
+        services.AddScoped<IUnitOfWork, UnitOfWork>();
         services.AddScoped<IProjectRepository, ProjectRepository>();
         services.AddScoped<IServiceNodeRepository, ServiceNodeRepository>();
         services.AddScoped<IServerMetricRepository, ServerMetricRepository>();

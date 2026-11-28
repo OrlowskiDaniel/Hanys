@@ -1,4 +1,7 @@
+using Hanys.Application.Common;
 using Hanys.Application.Features.Metrics;
+using Hanys.Application.Features.Projects;
+using Hanys.Contracts.Requests;
 using Hanys.Application.Interfaces.Persistence;
 using Hanys.Domain.Common;
 using Hanys.Domain.Entities;
@@ -56,6 +59,41 @@ public sealed class RepositoryTests(PostgresFixture postgres) : IAsyncLifetime
         verifier.Remove(updated);
         await verifierUnitOfWork.SaveChangesAsync();
         Assert.False(await Resolve<IProjectRepository>().Repository.SlugExistsAsync(project.Slug));
+    }
+
+    [Fact]
+    public async Task Unit_of_work_translates_unique_violations()
+    {
+        var slug = TestData.UniqueSlug("duplicate");
+        var (repository, unitOfWork) = Resolve<IProjectRepository>();
+        repository.Add(TestData.Project(slug));
+        repository.Add(TestData.Project(slug));
+
+        var exception = await Assert.ThrowsAsync<UniqueConstraintViolationException>(() => unitOfWork.SaveChangesAsync());
+        Assert.Equal("ix_projects_slug", exception.ConstraintName);
+    }
+
+    [Fact]
+    public async Task Project_service_returns_conflict_for_duplicate_slug_end_to_end()
+    {
+        var slug = $"e2e-{Guid.NewGuid():N}";
+        var request = new CreateProjectRequest("Hanys", slug, "Summary.", null, 0);
+
+        var first = await Resolve<IProjectService>().Repository.CreateAsync(request);
+        var second = await Resolve<IProjectService>().Repository.CreateAsync(request);
+
+        Assert.True(first.IsSuccess);
+        Assert.Equal(ErrorType.Conflict, second.Error!.Type);
+    }
+
+    [Fact]
+    public async Task Find_id_by_slug_returns_id_or_null()
+    {
+        var node = await AddNodeAsync("lookup");
+        var (repository, _) = Resolve<IServiceNodeRepository>();
+
+        Assert.Equal(node.Id, await repository.FindIdBySlugAsync(node.Slug));
+        Assert.Null(await repository.FindIdBySlugAsync(TestData.UniqueSlug("missing")));
     }
 
     [Fact]
@@ -236,12 +274,12 @@ public sealed class RepositoryTests(PostgresFixture postgres) : IAsyncLifetime
     }
 
     /// <summary>Resolves a repository and the unit of work from a fresh scope, like one request would.</summary>
-    private (TRepository Repository, IUnitOfWork UnitOfWork) Resolve<TRepository>()
-        where TRepository : notnull
+    private (TService Repository, IUnitOfWork UnitOfWork) Resolve<TService>()
+        where TService : notnull
     {
         var scope = _services.CreateAsyncScope();
         _scopes.Add(scope);
-        return (scope.ServiceProvider.GetRequiredService<TRepository>(),
+        return (scope.ServiceProvider.GetRequiredService<TService>(),
             scope.ServiceProvider.GetRequiredService<IUnitOfWork>());
     }
 }

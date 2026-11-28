@@ -161,6 +161,28 @@ Entities are created through factory methods and changed through methods that en
 
 Repository interfaces live in `Hanys.Application/Interfaces/Persistence`, and the EF Core implementations are in `Hanys.Infrastructure/Persistence/Repositories`. Call `IUnitOfWork.SaveChangesAsync` to commit changes.
 
+### Application services
+
+The presentation layer, meaning the future API endpoints and the Blazor pages, talks to these services only. It never touches repositories or entities directly.
+
+| Service | Purpose |
+|---|---|
+| `IProjectService` | Lists, gets, creates, updates and deletes portfolio projects |
+| `IServiceStatusQueries` | Status overview with counts and an overall rollup, plus a single node by slug |
+| `IMetricQueries` | Latest snapshot and history for a node. History defaults to the last hour and is capped at 24 hours. |
+
+The request and response DTOs are plain records in `Hanys.Contracts`. Public responses identify homelab nodes by slug and never expose internal ids.
+
+Services return `Result` / `Result<T>` instead of throwing for expected outcomes. Each `Error` has a stable `Code` and an `ErrorType`, which the API layer can map to HTTP status codes:
+
+| `ErrorType` | HTTP status |
+|---|---|
+| `Validation` | 400 |
+| `NotFound` | 404 |
+| `Conflict` | 409 |
+
+Validation reports every bad field at once, keyed by camelCase request property. The rules are the domain's own, such as `Slug.Create` and the entities' length constants, so each rule is defined in one place.
+
 ### Metric retention
 
 A background service deletes raw metrics older than `MetricRetention:RawRetention`, 30 days by default. It runs at startup and then every `PurgeInterval` (6 hours by default), deleting in batches of `BatchSize` rows so it never holds long locks. A BRIN index on `recorded_at_utc` keeps the age lookup cheap. Set `MetricRetention:Enabled` to `false` to turn the purge off.
