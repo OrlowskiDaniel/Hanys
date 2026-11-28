@@ -1,13 +1,41 @@
+# Prometheus configuration for the Hanys homelab.
+#
+# Validate after editing:
+#   docker compose run --rm --entrypoint promtool prometheus check config /etc/prometheus/prometheus.yml
+# Apply without restarting:
+#   docker compose kill -s SIGHUP prometheus
+#
+# Retention is set by command-line flags in docker-compose.yml, not in this file.
+
 global:
+  # How often targets are scraped. 15s gives smooth dashboards at low cost; the Hanys
+  # dashboard polls Prometheus, so going lower only adds storage without visible benefit.
   scrape_interval: 15s
+  # Must be shorter than the scrape interval. A target that doesn't answer in time
+  # is marked down for that scrape instead of overlapping with the next one.
+  scrape_timeout: 10s
+  # How often recording and alerting rules are evaluated (none are defined yet).
   evaluation_interval: 15s
 
+  # Attached to every series, so data stays identifiable if it's ever federated or exported.
+  external_labels:
+    environment: homelab
+
 scrape_configs:
-
-  - job_name: "prometheus"
+  # Prometheus's own health (scrape duration, TSDB size, rule evaluation).
+  # It changes slowly, so it's scraped less often.
+  - job_name: prometheus
+    scrape_interval: 30s
     static_configs:
-      - targets: ["prometheus:9090"]
+      - targets: ["localhost:9090"]
+        labels:
+          host: prometheus
 
-  - job_name: "windows"
+  # Host metrics from windows_exporter on the development machine (Windows 11).
+  # host.docker.internal reaches the host from Docker Desktop containers.
+  # On the Linux homelab this is replaced by Node Exporter (Phase 3).
+  - job_name: windows
     static_configs:
       - targets: ["host.docker.internal:9182"]
+        labels:
+          host: dev-workstation
