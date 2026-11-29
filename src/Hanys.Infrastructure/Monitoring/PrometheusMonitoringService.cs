@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.Json;
 using Hanys.Application.Common;
 using Hanys.Application.Interfaces.Monitoring;
@@ -113,7 +114,18 @@ internal sealed partial class PrometheusMonitoringService(
         }
         catch (Exception exception) when (IsUnavailable(exception) && !cancellationToken.IsCancellationRequested)
         {
-            LogPrometheusUnavailable(exception, exception.GetType().Name);
+            // A 4xx means our query or configuration is wrong: a bug, so make it loud. Anything else
+            // (connection refused, timeout, open circuit, 5xx) is an expected outage. The poller
+            // logs the transition once, so logging each failed query here would only add noise.
+            if (exception is PrometheusQueryException { StatusCode: >= HttpStatusCode.BadRequest and < HttpStatusCode.InternalServerError })
+            {
+                LogPrometheusRejectedQuery(exception, promQl);
+            }
+            else
+            {
+                LogPrometheusUnavailable(exception, exception.GetType().Name);
+            }
+
             return null;
         }
     }
@@ -127,6 +139,9 @@ internal sealed partial class PrometheusMonitoringService(
             or ExecutionRejectedException
             or TaskCanceledException;
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Prometheus is unavailable ({Reason}); returning no metrics")]
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Prometheus is unavailable ({Reason}); returning no metrics")]
     private partial void LogPrometheusUnavailable(Exception exception, string reason);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Prometheus rejected the query {Query}; check the recording rules and query")]
+    private partial void LogPrometheusRejectedQuery(Exception exception, string query);
 }
