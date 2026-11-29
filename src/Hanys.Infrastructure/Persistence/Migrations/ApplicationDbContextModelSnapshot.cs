@@ -167,6 +167,16 @@ namespace Hanys.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(1000)")
                         .HasColumnName("description");
 
+                    b.Property<bool>("IsPublic")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_public");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("kind");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(120)
@@ -202,6 +212,50 @@ namespace Hanys.Infrastructure.Persistence.Migrations
                     b.ToTable("service_nodes", (string)null);
                 });
 
+            modelBuilder.Entity("Hanys.Domain.Entities.ServiceStatusChange", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTimeOffset>("ChangedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("changed_at_utc");
+
+                    b.Property<string>("FromStatus")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("from_status");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("reason");
+
+                    b.Property<Guid>("ServiceNodeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("service_node_id");
+
+                    b.Property<string>("ToStatus")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("to_status");
+
+                    b.HasKey("Id")
+                        .HasName("pk_service_status_changes");
+
+                    b.HasIndex("ServiceNodeId", "ChangedAtUtc")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("ix_service_status_changes_service_node_id_changed_at_utc");
+
+                    b.ToTable("service_status_changes", (string)null);
+                });
+
             modelBuilder.Entity("Hanys.Domain.Entities.ServerMetric", b =>
                 {
                     b.HasOne("Hanys.Domain.Entities.ServiceNode", null)
@@ -221,6 +275,16 @@ namespace Hanys.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_service_nodes_service_nodes_parent_id");
 
                     b.Navigation("Parent");
+                });
+
+            modelBuilder.Entity("Hanys.Domain.Entities.ServiceStatusChange", b =>
+                {
+                    b.HasOne("Hanys.Domain.Entities.ServiceNode", null)
+                        .WithMany()
+                        .HasForeignKey("ServiceNodeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_service_status_changes_service_nodes_service_node_id");
                 });
 
             modelBuilder.Entity("Hanys.Domain.Entities.ServiceNode", b =>

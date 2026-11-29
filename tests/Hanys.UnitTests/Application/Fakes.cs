@@ -103,3 +103,28 @@ internal sealed class FakeUnitOfWork : IUnitOfWork
         return Task.FromResult(1);
     }
 }
+
+internal sealed class InMemoryServiceStatusChangeRepository : IServiceStatusChangeRepository
+{
+    public List<ServiceStatusChange> Items { get; } = [];
+
+    public void Add(ServiceStatusChange change) => Items.Add(change);
+
+    /// <summary>Test helper: moves the node to <paramref name="status"/> and stores the transition.</summary>
+    public void Record(ServiceNode node, Hanys.Domain.Enums.ServiceStatus status, DateTimeOffset at, string reason)
+    {
+        if (node.RecordStatus(status, at, reason) is { } change)
+        {
+            Items.Add(change);
+        }
+    }
+
+    public Task<(Hanys.Domain.Enums.ServiceStatus StatusAtStart, IReadOnlyList<ServiceStatusChange> Changes)> GetHistoryAsync(
+        Guid serviceNodeId, DateTimeOffset fromUtc, DateTimeOffset toUtc, CancellationToken cancellationToken = default)
+    {
+        var mine = Items.Where(change => change.ServiceNodeId == serviceNodeId).OrderBy(change => change.ChangedAtUtc).ToList();
+        var atStart = mine.LastOrDefault(change => change.ChangedAtUtc <= fromUtc)?.ToStatus ?? Hanys.Domain.Enums.ServiceStatus.Unknown;
+        IReadOnlyList<ServiceStatusChange> inWindow = mine.Where(change => change.ChangedAtUtc > fromUtc && change.ChangedAtUtc < toUtc).ToList();
+        return Task.FromResult((atStart, inWindow));
+    }
+}

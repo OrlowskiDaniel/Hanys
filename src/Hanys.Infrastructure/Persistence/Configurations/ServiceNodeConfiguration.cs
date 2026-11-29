@@ -18,6 +18,7 @@ internal sealed class ServiceNodeConfiguration : IEntityTypeConfiguration<Servic
             .HasMaxLength(Slug.MaxLength);
         builder.Property(node => node.Description).HasMaxLength(ServiceNode.DescriptionMaxLength);
         builder.Property(node => node.Status).HasConversion<string>().HasMaxLength(32);
+        builder.Property(node => node.Kind).HasConversion<string>().HasMaxLength(16);
 
         builder.HasIndex(node => node.Slug).IsUnique();
 

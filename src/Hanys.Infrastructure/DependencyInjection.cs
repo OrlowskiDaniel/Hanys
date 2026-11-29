@@ -1,15 +1,18 @@
 using System.Net.Http.Headers;
 using Hanys.Application.Features.Metrics;
 using Hanys.Application.Features.Monitoring;
+using Hanys.Application.Features.ServiceHealth;
 using Hanys.Application.Interfaces.Monitoring;
 using Hanys.Application.Interfaces.Persistence;
 using Hanys.Infrastructure.BackgroundJobs;
 using Hanys.Infrastructure.Monitoring;
 using Hanys.Infrastructure.Monitoring.Prometheus;
+using Hanys.Infrastructure.Monitoring.ServiceChecks;
 using Hanys.Infrastructure.Persistence;
 using Hanys.Infrastructure.Persistence.Repositories;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Http;
 using Microsoft.Extensions.Http.Resilience;
 using Microsoft.Extensions.Options;
 
@@ -52,6 +55,7 @@ public static class DependencyInjection
         services.AddScoped<IProjectRepository, ProjectRepository>();
         services.AddScoped<IServiceNodeRepository, ServiceNodeRepository>();
         services.AddScoped<IServerMetricRepository, ServerMetricRepository>();
+        services.AddScoped<IServiceStatusChangeRepository, ServiceStatusChangeRepository>();
     }
 
     private static void AddMonitoring(this IServiceCollection services)
@@ -103,6 +107,15 @@ public static class DependencyInjection
             });
 
         services.AddScoped<IMonitoringService, PrometheusMonitoringService>();
+
+        // Service health checks: definitions from configuration, one named HttpClient per service.
+        services.AddOptions<ServiceCheckOptions>()
+            .BindConfiguration(ServiceCheckOptions.SectionName)
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<ServiceCheckOptions>, OptionsValidator<ServiceCheckOptions>>(
+            _ => new OptionsValidator<ServiceCheckOptions>(options => options.Validate()));
+        services.AddSingleton<IConfigureOptions<HttpClientFactoryOptions>, ServiceCheckHttpClients>();
+        services.AddSingleton<IServiceProbe, ServiceProbe>();
     }
 
     private static void AddBackgroundJobs(this IServiceCollection services)
@@ -121,6 +134,7 @@ public static class DependencyInjection
         services.AddSingleton<IValidateOptions<MonitoringPollingOptions>, OptionsValidator<MonitoringPollingOptions>>(
             _ => new OptionsValidator<MonitoringPollingOptions>(options => options.Validate()));
         services.AddHostedService<MonitoringBackgroundService>();
+        services.AddHostedService<ServiceHealthCheckBackgroundService>();
 
         services.AddOptions<PublicMonitoringOptions>()
             .BindConfiguration(PublicMonitoringOptions.SectionName)

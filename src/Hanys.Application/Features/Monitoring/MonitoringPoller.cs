@@ -1,6 +1,7 @@
 using Hanys.Application.Interfaces.Monitoring;
 using Hanys.Application.Interfaces.Persistence;
 using Hanys.Domain.Entities;
+using Hanys.Domain.Enums;
 using Hanys.Domain.ValueObjects;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -121,7 +122,9 @@ public sealed partial class MonitoringPoller(
             return existing;
         }
 
-        var node = ServiceNode.Create(hostName, slug, "Registered automatically by monitoring.", timeProvider.GetUtcNow());
+        // Hosts are already shown publicly through the live dashboard, so they're public nodes.
+        var node = ServiceNode.Create(
+            hostName, slug, "Registered automatically by monitoring.", timeProvider.GetUtcNow(), ServiceNodeKind.Host, isPublic: true);
         nodes.Add(node);
         LogRegisteredHost(hostName, slug.Value);
         return node.Id;
