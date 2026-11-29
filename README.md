@@ -438,6 +438,43 @@ Formatting always uses the invariant culture, so a server with a Dutch locale st
 
 Tests are bUnit component tests in `tests/Hanys.IntegrationTests/Components`. They cover loading, error and stale states, live re-rendering, unsubscribing when the page is left, container health, and the chart's ranges, refresh, failures, stale-result handling and downsampling.
 
+### Service health checks
+
+Besides host and container metrics, Hanys health-checks individual services and keeps their status history.
+
+**Definitions** live in configuration under `Monitoring:ServiceChecks:Services`. Configuration is the source of truth: definitions are synced into `service_nodes` at start-up, and again every `SyncInterval` (5 min). The sync re-runs every 30 s while a service's parent hasn't been registered yet. The parent is usually the host, which the metrics poller registers shortly after start-up.
+
+```json
+{ "Slug": "grafana", "Name": "Grafana", "Parent": "docker-host", "Public": true,
+  "Type": "Http", "Url": "http://grafana:3000/api/health",
+  "Interval": "00:00:30", "Timeout": "00:00:05", "FailureThreshold": 2 }
+```
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `Type` | `Http` | `Http` (GET `Url`) or `Tcp` (connect to `Host`:`Port`, e.g. PostgreSQL) |
+| `Public` | `false` | Shown on the public site. Off by default, because a service's name says what software runs there. |
+| `Interval` / `Timeout` | 30 s / 5 s | Per service. Each service has its own loop and timeout, so a hanging service never delays another. |
+| `SlowAfter` | 2 s or half the timeout | A slower successful answer means **Degraded** |
+| `FailureThreshold` | 2 | Failed checks in a row before **Unavailable**, so one dropped check doesn't flap the status |
+| `ExpectedStatusCodes` | any code below 400 | HTTP codes that count as up. Redirects aren't followed: a login redirect already proves the service answers. |
+| `Headers`, `AllowInvalidCertificate` | none, `false` | Per-service request headers, and self-signed TLS for internal services you control |
+
+Each service gets its own named `HttpClient` (`service-check:{slug}`), configured from its definition: timeout, connect timeout, headers, no redirects, no cookies, and its own connection pool. Health checks don't retry; a check reports what it sees.
+
+**Status history** stores *transitions* (`service_status_changes`), not every check, each with a short reason code (`ok`, `slow`, `timeout`, `connection_failed`, `http_503`, `dns_error`, `tls_error`). Raw error text is never stored, since it can contain internal hostnames.
+
+**Availability** is computed from those transitions, weighted by time. Healthy and Degraded count as up (the service answered). Unavailable is down. Unknown time (before monitoring started) is excluded rather than counted as down. `IServiceStatusQueries.GetHistoryAsync` returns the transitions and the availability for a window: 24 h by default, at most 30 days.
+
+**Visibility.** `IServiceStatusQueries` only ever returns public nodes. A private node is indistinguishable from one that doesn't exist, its status doesn't affect the public overall status, and it's never named as a public node's parent.
+
+**Failures stay contained:**
+- If a check fails, only that service's status changes.
+- If storing a status fails (database down), it's retried on that service's next check while live status keeps working.
+- An unexpected exception in one service's loop is logged, and that service keeps being checked.
+
+On the homelab, point the URLs at the Compose service names, for example `Monitoring__ServiceChecks__Services__0__Url=http://prometheus:9090/-/ready`.
+
 ### Metric retention
 
 A background service deletes raw metrics older than `MetricRetention:RawRetention`, 30 days by default. It runs at startup and then every `PurgeInterval` (6 hours by default), deleting in batches of `BatchSize` rows so it never holds long locks. A BRIN index on `recorded_at_utc` keeps the age lookup cheap. Set `MetricRetention:Enabled` to `false` to turn the purge off.

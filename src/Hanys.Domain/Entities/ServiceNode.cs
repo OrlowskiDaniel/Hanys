@@ -34,6 +34,14 @@ public sealed class ServiceNode
 
     public ServiceStatus Status { get; private set; }
 
+    public ServiceNodeKind Kind { get; private set; }
+
+    /// <summary>
+    /// Whether the node may appear on the public site. False by default: a configured service is
+    /// only shown once it's explicitly marked public, because its name says what software runs there.
+    /// </summary>
+    public bool IsPublic { get; private set; }
+
     public Guid? ParentId { get; private set; }
 
     public ServiceNode? Parent { get; private set; }
@@ -42,7 +50,13 @@ public sealed class ServiceNode
 
     public DateTimeOffset CreatedAtUtc { get; private set; }
 
-    public static ServiceNode Create(string name, Slug slug, string? description, DateTimeOffset nowUtc)
+    public static ServiceNode Create(
+        string name,
+        Slug slug,
+        string? description,
+        DateTimeOffset nowUtc,
+        ServiceNodeKind kind = ServiceNodeKind.Service,
+        bool isPublic = false)
     {
         var now = Guard.Utc(nowUtc, nameof(nowUtc));
         var node = new ServiceNode
@@ -51,6 +65,7 @@ public sealed class ServiceNode
             Status = ServiceStatus.Unknown,
             CreatedAtUtc = now
         };
+        node.Classify(kind, isPublic);
 
         node.UpdateDetails(name, slug, description);
         return node;
@@ -63,6 +78,27 @@ public sealed class ServiceNode
         Name = Guard.RequiredText(name, NameMaxLength, "Service node name");
         Slug = slug;
         Description = Guard.OptionalText(description, DescriptionMaxLength, "Service node description");
+    }
+
+    public void Classify(ServiceNodeKind kind, bool isPublic)
+    {
+        if (!Enum.IsDefined(kind))
+        {
+            throw new DomainValidationException($"Unknown service node kind '{kind}'.");
+        }
+
+        Kind = kind;
+        IsPublic = isPublic;
+    }
+
+    /// <summary>
+    /// Applies a health-check result. Returns the transition to store as history, or null when
+    /// the status didn't change (history records transitions, not every check).
+    /// </summary>
+    public ServiceStatusChange? RecordStatus(ServiceStatus status, DateTimeOffset atUtc, string? reason)
+    {
+        var previous = Status;
+        return ChangeStatus(status) ? ServiceStatusChange.Create(Id, previous, status, atUtc, reason) : null;
     }
 
     /// <returns><see langword="true"/> when the status actually changed.</returns>

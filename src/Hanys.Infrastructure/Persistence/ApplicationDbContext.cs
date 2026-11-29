@@ -12,6 +12,8 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
 
     public DbSet<ServerMetric> ServerMetrics => Set<ServerMetric>();
 
+    public DbSet<ServiceStatusChange> ServiceStatusChanges => Set<ServiceStatusChange>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder) =>
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(ApplicationDbContext).Assembly);
 }

@@ -1,6 +1,7 @@
 using Hanys.Application.Features.Metrics;
 using Hanys.Application.Features.Monitoring;
 using Hanys.Application.Features.Projects;
+using Hanys.Application.Features.ServiceHealth;
 using Hanys.Application.Features.ServiceNodes;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -23,6 +24,10 @@ public static class DependencyInjection
         services.AddScoped<MonitoringPoller>();
         services.AddSingleton<ILiveMonitoringQueries, LiveMonitoringQueries>();
         services.AddSingleton<IPublicMonitoringFeed, PublicMonitoringFeed>();
+
+        services.AddSingleton<ServiceHealthTracker>();
+        services.AddScoped<ServiceHealthChecker>();
+        services.AddScoped<ServiceDefinitionSync>();
 
         return services;
     }
