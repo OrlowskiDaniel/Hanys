@@ -1,5 +1,6 @@
 using System.Net.Http.Headers;
 using Hanys.Application.Features.Metrics;
+using Hanys.Application.Features.Monitoring;
 using Hanys.Application.Interfaces.Monitoring;
 using Hanys.Application.Interfaces.Persistence;
 using Hanys.Infrastructure.BackgroundJobs;
@@ -110,6 +111,13 @@ public static class DependencyInjection
             _ => new OptionsValidator<MetricRetentionOptions>(options => options.Validate()));
 
         services.AddHostedService<MetricRetentionBackgroundService>();
+
+        services.AddOptions<MonitoringPollingOptions>()
+            .BindConfiguration(MonitoringPollingOptions.SectionName)
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<MonitoringPollingOptions>, OptionsValidator<MonitoringPollingOptions>>(
+            _ => new OptionsValidator<MonitoringPollingOptions>(options => options.Validate()));
+        services.AddHostedService<MonitoringBackgroundService>();
     }
 
     /// <summary>Reports every problem from an options class's own Validate() method at start-up.</summary>

@@ -19,7 +19,8 @@ public sealed class PostgresFixture : IAsyncLifetime
     public Task DisposeAsync() => _container.DisposeAsync().AsTask();
 
     /// <summary>Builds services through the real <c>AddInfrastructure</c> registration.</summary>
-    public ServiceProvider CreateServices(bool applyMigrationsOnStartup = true)
+    /// <param name="configure">Runs after the real registrations, e.g. to replace a dependency with a fake.</param>
+    public ServiceProvider CreateServices(bool applyMigrationsOnStartup = true, Action<IServiceCollection>? configure = null)
     {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
@@ -30,12 +31,13 @@ public sealed class PostgresFixture : IAsyncLifetime
             })
             .Build();
 
-        return new ServiceCollection()
+        var services = new ServiceCollection()
             .AddSingleton<IConfiguration>(configuration)
             .AddLogging()
             .AddApplication()
-            .AddInfrastructure()
-            .BuildServiceProvider(validateScopes: true);
+            .AddInfrastructure();
+        configure?.Invoke(services);
+        return services.BuildServiceProvider(validateScopes: true);
     }
 }
 

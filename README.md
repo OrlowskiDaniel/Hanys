@@ -243,7 +243,9 @@ The Blazor portfolio is available at `/`, with About, Skills, Projects, and Cont
 
 The ASP.NET Core host loads `appsettings.json`, the environment-specific `appsettings.{Environment}.json`, environment variables, and command-line arguments using the standard .NET configuration providers. Environment variables use double underscores for nested settings, for example `Logging__LogLevel__Default=Debug`. Do not put secrets in committed settings files.
 
-The host writes structured JSON logs to the console. Liveness and readiness checks are available at `/health/live` and `/health/ready`; readiness also checks the database.
+The host writes structured JSON logs to the console. Liveness and readiness checks are available at `/health/live` and `/health/ready`. Readiness also checks the database and the monitoring poller. Monitoring reports `Degraded`, never `Unhealthy`, when Prometheus is down, so the portfolio stays in service (HTTP 200). Each check includes a `description` explaining its state.
+
+Framework logging is turned down in `appsettings.json`. `System.Net.Http.HttpClient` is set to `Warning`, because otherwise it logs every request. `Polly` is set to `Critical`, because otherwise it logs every retry. Monitoring outages are reported once by the poller instead.
 
 ## Database (PostgreSQL + EF Core)
 
@@ -341,6 +343,31 @@ The app reads infrastructure metrics only through `IMonitoringService` (in `Hany
 Settings live under `Monitoring:Prometheus` and are validated at start-up. Use `BaseUrl` `http://127.0.0.1:9090` when the app runs on the host, or `http://prometheus:9090` inside the Compose network. Use `127.0.0.1` rather than `localhost`: Docker publishes the port on IPv4 only, and on Windows the IPv6 attempt costs about 2 s per connection.
 
 Tests in `tests/Hanys.IntegrationTests/Monitoring` run through the real `AddInfrastructure()` wiring and resilience pipeline. Only the network is replaced, by responses recorded from the dev stack. They cover parsing, normalization edge cases, retries, timeouts, the circuit breaker and cancellation.
+
+### Background monitoring
+
+`MonitoringBackgroundService` polls `IMonitoringService` at start-up and then every `Monitoring:Polling:Interval` (15 s by default, matching the Prometheus scrape interval).
+- **Latest snapshot.** Each successful poll is published to `MonitoringState`, a singleton. Dashboards and health checks read it without waiting on Prometheus.
+- **Stored history.** Every `PersistInterval` (1 minute by default), one host snapshot is stored in `server_metrics`, where `IMetricQueries.GetHistoryAsync` reads it back. The first time a host reports, it's registered as a service node.
+
+| State | Meaning |
+|---|---|
+| `Starting` | No poll has finished yet |
+| `Healthy` | The last poll succeeded |
+| `Degraded` | The last poll failed, but the last good snapshot is still within `StaleAfter` (1 minute) |
+| `Unavailable` | No successful poll within `StaleAfter`. Any data shown is out of date. |
+
+**When Prometheus is unavailable:**
+- The last good snapshot is kept, so a dashboard can show "last updated 3 minutes ago" instead of nothing.
+- Polling backs off: 15 s, 30 s, 60 s, then every 2 minutes (`MaxBackoff`). It returns to normal on the first success.
+- The outage is logged **once** when it starts and once when it recovers. A night-long outage doesn't fill the logs.
+
+**Errors and shutdown:**
+- If storing history fails (for example the database is down), the error is logged and `/health/ready` flags it. Live monitoring carries on. CPU is missing for about a minute after Prometheus starts, so incomplete snapshots aren't stored.
+- An unexpected exception in a poll is logged and counted as a failure, and polling continues.
+- Shutdown cancels any poll in flight and returns within milliseconds.
+
+Settings live under `Monitoring:Polling` (`Enabled`, `Interval`, `MaxBackoff`, `StaleAfter`, `PersistMetrics`, `PersistInterval`) and are validated at start-up.
 
 ### Metric retention
 

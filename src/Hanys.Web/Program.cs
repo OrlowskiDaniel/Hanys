@@ -3,6 +3,7 @@ using Hanys.Infrastructure;
 using Hanys.Infrastructure.Persistence;
 using Hanys.Web;
 using Hanys.Web.Components;
+using Hanys.Web.Health;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using System.Text.Json;
@@ -28,7 +29,9 @@ builder.Services.AddProblemDetails(options =>
 });
 builder.Services.AddHealthChecks()
     .AddCheck("self", () => HealthCheckResult.Healthy(), tags: ["live", "ready"])
-    .AddDbContextCheck<ApplicationDbContext>("database", tags: ["ready"]);
+    .AddDbContextCheck<ApplicationDbContext>("database", tags: ["ready"])
+    // Degraded (still HTTP 200) when Prometheus is down: the portfolio works without it.
+    .AddCheck<MonitoringHealthCheck>("monitoring", tags: ["ready"]);
 
 var app = builder.Build();
 
@@ -69,6 +72,7 @@ static Task WriteHealthCheckResponse(HttpContext context, HealthReport report)
         {
             name = entry.Key,
             status = entry.Value.Status.ToString(),
+            description = entry.Value.Description,
             durationMs = entry.Value.Duration.TotalMilliseconds
         })
     }, JsonSerializerOptions.Web);

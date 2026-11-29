@@ -1,4 +1,5 @@
 using Hanys.Application.Features.Metrics;
+using Hanys.Application.Features.Monitoring;
 using Hanys.Application.Features.Projects;
 using Hanys.Application.Features.ServiceNodes;
 using Microsoft.Extensions.DependencyInjection;
@@ -16,6 +17,10 @@ public static class DependencyInjection
         services.AddScoped<IServiceStatusQueries, ServiceStatusQueries>();
         services.AddScoped<IMetricQueries, MetricQueries>();
         services.AddScoped<MetricRetentionService>();
+
+        // The state outlives polls (singleton); each poll gets its own scope for the DbContext.
+        services.AddSingleton<MonitoringState>();
+        services.AddScoped<MonitoringPoller>();
 
         return services;
     }
