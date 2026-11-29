@@ -17,7 +17,8 @@ internal static class MonitoringServiceFactory
 {
     public static (ServiceProvider Services, IMonitoringService Monitoring) Create(
         StubPrometheusHandler stub,
-        IDictionary<string, string?>? settings = null)
+        IDictionary<string, string?>? settings = null,
+        Action<HttpStandardResilienceOptions>? resilience = null)
     {
         var values = new Dictionary<string, string?>
         {
@@ -37,7 +38,11 @@ internal static class MonitoringServiceFactory
             .AddInfrastructure();
 
         services.AddHttpClient<PrometheusClient>().ConfigurePrimaryHttpMessageHandler(() => stub);
-        services.PostConfigureAll<HttpStandardResilienceOptions>(options => options.Retry.Delay = TimeSpan.Zero);
+        services.PostConfigureAll<HttpStandardResilienceOptions>(options =>
+        {
+            options.Retry.Delay = TimeSpan.Zero;
+            resilience?.Invoke(options);
+        });
 
         var provider = services.BuildServiceProvider(validateScopes: true);
         var monitoring = provider.CreateScope().ServiceProvider.GetRequiredService<IMonitoringService>();

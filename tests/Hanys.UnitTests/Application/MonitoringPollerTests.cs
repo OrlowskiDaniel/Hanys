@@ -57,6 +57,22 @@ public sealed class MonitoringPollerTests
     }
 
     [Fact]
+    public async Task A_half_failed_poll_keeps_the_previous_complete_snapshot()
+    {
+        _monitoring.ReturnHost(FakeMonitoringService.Host(Start));
+        await PollAsync();
+        var previous = _state.LatestSnapshot;
+
+        // Host metrics answer, container metrics don't: publishing would mix fresh and missing data.
+        _monitoring.ReturnHost(FakeMonitoringService.Host(Start.AddSeconds(15), cpu: 99));
+        _monitoring.Containers = FakeMonitoringService.Down;
+
+        Assert.False(await PollAsync());
+        Assert.Same(previous, _state.LatestSnapshot);
+        Assert.Single(_metrics.Items); // Nothing stored from the half-failed poll either.
+    }
+
+    [Fact]
     public async Task An_outage_is_logged_once_and_the_recovery_once()
     {
         _monitoring.GoDown();

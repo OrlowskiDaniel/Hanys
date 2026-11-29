@@ -14,13 +14,14 @@ public enum MonitoringHealth
     /// <summary>No poll has finished yet.</summary>
     Starting,
 
-    /// <summary>The last poll succeeded.</summary>
+    /// <summary>The last poll succeeded, and recently.</summary>
     Healthy,
 
     /// <summary>The last poll failed, but the last good snapshot is still recent.</summary>
     Degraded,
 
-    /// <summary>No successful poll within StaleAfter. Any data shown is out of date.</summary>
+    /// <summary>No successful poll within StaleAfter, whether polls are failing or not finishing.
+    /// Any data shown is out of date.</summary>
     Unavailable
 }
 
@@ -68,12 +69,16 @@ public sealed class MonitoringState(IOptions<MonitoringPollingOptions> options, 
     {
         lock (_gate)
         {
+            // Judged by how old the last success is, not just by whether a failure has been
+            // recorded: a poll that is slow to fail (or stuck) must not keep reporting Healthy
+            // while the data quietly ages.
             var now = timeProvider.GetUtcNow();
-            var health = (_lastAttemptAt, _lastSuccessAt) switch
+            var recent = _lastSuccessAt is { } success && now - success <= options.Value.StaleAfter;
+            var health = (_lastAttemptAt, recent, _consecutiveFailures) switch
             {
-                (null, _) => MonitoringHealth.Starting,
-                _ when _consecutiveFailures == 0 => MonitoringHealth.Healthy,
-                (_, { } success) when now - success <= options.Value.StaleAfter => MonitoringHealth.Degraded,
+                (null, _, _) => MonitoringHealth.Starting,
+                (_, true, 0) => MonitoringHealth.Healthy,
+                (_, true, _) => MonitoringHealth.Degraded,
                 _ => MonitoringHealth.Unavailable
             };
 

@@ -21,6 +21,7 @@ public static class DependencyInjection
         // The state outlives polls (singleton); each poll gets its own scope for the DbContext.
         services.AddSingleton<MonitoringState>();
         services.AddScoped<MonitoringPoller>();
+        services.AddSingleton<ILiveMonitoringQueries, LiveMonitoringQueries>();
 
         return services;
     }

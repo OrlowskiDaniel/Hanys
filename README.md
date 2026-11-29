@@ -337,12 +337,18 @@ The app reads infrastructure metrics only through `IMonitoringService` (in `Hany
 |---|---|---|
 | Total timeout | 6 s | Keeps the worst case inside the 15 s poll interval |
 | Retry | 2 retries, 500 ms jittered back-off | Rides out a Prometheus restart. Only transient errors (connection, timeout, 5xx, 429) are retried; a `400 bad_data` is not. |
-| Circuit breaker | Opens after 4+ attempts at ≥50% failures, for 15 s | Fails fast instead of hammering a struggling Prometheus |
+| Circuit breaker | Opens for 15 s once 50% of attempts fail, but only after two calls' worth of attempts (6 with the default retries) | Fails fast instead of hammering a struggling Prometheus. Because it waits for two calls' worth, one call's own retries can't trip it. |
 | Attempt timeout | 2 s | Rule queries take milliseconds. It also caps slow connection failures; a refused connect takes about 4 s on Windows. |
 
 Settings live under `Monitoring:Prometheus` and are validated at start-up. Use `BaseUrl` `http://127.0.0.1:9090` when the app runs on the host, or `http://prometheus:9090` inside the Compose network. Use `127.0.0.1` rather than `localhost`: Docker publishes the port on IPv4 only, and on Windows the IPv6 attempt costs about 2 s per connection.
 
-Tests in `tests/Hanys.IntegrationTests/Monitoring` run through the real `AddInfrastructure()` wiring and resilience pipeline. Only the network is replaced, by responses recorded from the dev stack. They cover parsing, normalization edge cases, retries, timeouts, the circuit breaker and cancellation.
+Tests in `tests/Hanys.IntegrationTests/Monitoring` run through the real `AddInfrastructure()` wiring and resilience pipeline. Only the network is replaced, by responses recorded from the dev stack. They cover:
+- Parsing and normalization edge cases.
+- Retries: 429 and 5xx are retried, 400, 404 and 422 are not, and retries stop after the configured count.
+- Unusable `200` responses: HTML from a proxy, an error body, the wrong result type, malformed samples, an empty body.
+- Timeouts: slow-but-successful answers, and a hung attempt that's timed out and retried.
+- The circuit breaker: it opens, recovers, and re-opens when the trial call fails.
+- Cancellation, and settings validation.
 
 ### Background monitoring
 
@@ -353,9 +359,21 @@ Tests in `tests/Hanys.IntegrationTests/Monitoring` run through the real `AddInfr
 | State | Meaning |
 |---|---|
 | `Starting` | No poll has finished yet |
-| `Healthy` | The last poll succeeded |
-| `Degraded` | The last poll failed, but the last good snapshot is still within `StaleAfter` (1 minute) |
-| `Unavailable` | No successful poll within `StaleAfter`. Any data shown is out of date. |
+| `Healthy` | The last poll succeeded, within `StaleAfter` (1 minute) |
+| `Degraded` | The last poll failed, but the last good snapshot is still within `StaleAfter` |
+| `Unavailable` | No successful poll within `StaleAfter`, whether polls are failing or just not finishing. Any data shown is out of date. |
+
+Health is judged by how old the last success is, not only by recorded failures. A poll that is slow to fail can't keep reporting `Healthy` while the data ages.
+
+**Fallback for readers.** Dashboards, SignalR and the API read through `ILiveMonitoringQueries.GetCurrent()`, which answers instantly from the cached snapshot and never calls Prometheus:
+
+| Situation | Readers get |
+|---|---|
+| Prometheus answering | Fresh data, `IsStale = false` |
+| Prometheus down, data younger than `MaxFallbackAge` (15 minutes) | The last good data, `IsStale = true`, with `DataAge`, so the UI can say "last updated 3 minutes ago" |
+| Down for longer, or no data yet | An `Unavailable` error (`monitoring.unavailable` / `monitoring.starting`). A container list from an hour ago would mislead more than no list. |
+
+After Prometheus comes back, the first successful poll can take up to `MaxBackoff` plus the circuit breaker's 15 s break: about 2¼ minutes with the defaults.
 
 **When Prometheus is unavailable:**
 - The last good snapshot is kept, so a dashboard can show "last updated 3 minutes ago" instead of nothing.
@@ -367,7 +385,7 @@ Tests in `tests/Hanys.IntegrationTests/Monitoring` run through the real `AddInfr
 - An unexpected exception in a poll is logged and counted as a failure, and polling continues.
 - Shutdown cancels any poll in flight and returns within milliseconds.
 
-Settings live under `Monitoring:Polling` (`Enabled`, `Interval`, `MaxBackoff`, `StaleAfter`, `PersistMetrics`, `PersistInterval`) and are validated at start-up.
+Settings live under `Monitoring:Polling` (`Enabled`, `Interval`, `MaxBackoff`, `StaleAfter`, `MaxFallbackAge`, `PersistMetrics`, `PersistInterval`) and are validated at start-up.
 
 ### Metric retention
 
