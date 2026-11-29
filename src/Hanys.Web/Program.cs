@@ -36,6 +36,8 @@ builder.Services.AddSignalR()
         options.EnableDetailedErrors = false;
     });
 builder.Services.AddSingleton<MonitoringConnections>();
+builder.Services.AddSingleton<LiveMonitoringUpdates>();
+builder.Services.AddSingleton<ILiveMonitoringUpdates>(services => services.GetRequiredService<LiveMonitoringUpdates>());
 builder.Services.AddHostedService<MonitoringBroadcaster>();
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 builder.Services.AddProblemDetails(options =>

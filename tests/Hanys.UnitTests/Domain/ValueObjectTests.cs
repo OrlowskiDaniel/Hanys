@@ -38,6 +38,24 @@ public sealed class SlugTests
         Assert.Equal("valid", valid.Value);
     }
 
+    [Theory]
+    [InlineData("docker-host", "docker-host")]
+    [InlineData("Docker Host_01", "docker-host-01")]
+    [InlineData("  node.lan  ", "node-lan")]
+    [InlineData("--a--b--", "a-b")]
+    public void Names_become_slugs(string name, string expected)
+    {
+        Assert.True(Slug.TryCreateFromName(name, out var slug));
+        Assert.Equal(expected, slug.Value);
+    }
+
+    [Theory]
+    [InlineData("???")]
+    [InlineData("")]
+    [InlineData(null)]
+    public void Names_with_nothing_usable_are_rejected(string? name) =>
+        Assert.False(Slug.TryCreateFromName(name, out _));
+
     [Fact]
     public void Slugs_with_the_same_value_are_equal() =>
         Assert.Equal(Slug.Create("hanys"), Slug.Create("HANYS"));

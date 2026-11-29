@@ -411,6 +411,33 @@ Nothing is sent when nothing changed, or when no client is connected. The broadc
 
 Not done yet: per-client connection limits and rate limiting (Phase 8), and authentication. This hub is public by design.
 
+### Live dashboard (Blazor)
+
+The **Homelab** page (`/dashboard`) shows live host metrics (CPU, memory, disk, uptime), the published containers with their health, and a history chart for the last 1, 6 or 24 hours.
+
+**How data reaches it.** The app runs as Blazor Interactive Server, so the page's component runs on the server. It subscribes in-process to `ILiveMonitoringUpdates` and receives exactly the same sanitized `MonitoringUpdate`s, at the same moments, that the broadcaster sends to `/hubs/monitoring` clients. Changes reach the browser over Blazor's own SignalR circuit. There's no second, loop-back connection to the app's own hub, which would double the connections per viewer and need an internal URL behind Cloudflare. The hub remains for external and JavaScript clients.
+
+| State | What the page shows |
+|---|---|
+| Prerendered (first paint) | Real values straight away, a **Connecting…** badge, and "Loading history…" |
+| Live | **Live** badge. "Updated N s ago" keeps counting between updates (re-rendered every 5 s). |
+| No data yet | "Collecting the first metrics…" with a spinner |
+| Prometheus down, recent data | An amber **Delayed** badge and a banner: "Showing the last known values from 3 min ago" |
+| No usable data | An error card (`role="alert"`). The rest of the site is unaffected. |
+| Browser lost its connection | **Reconnecting…**, then **Offline**. Set in the browser by `wwwroot/connection-status.js` from Blazor's reconnect events, because the server can't update a page it's no longer connected to. |
+
+**History chart:**
+- It reads stored snapshots from PostgreSQL through `IMetricQueries`. It loads only once the page is interactive (no query during prerendering) and refreshes every minute.
+- Each load gets its own DI scope: in Blazor Server a scoped `DbContext` would otherwise live as long as the browser tab.
+- If the range changes during a load, the older result is discarded.
+- A day of 1-minute points is averaged down to 240.
+- It's plain SVG with HTML axis labels (readable on phones), with no chart library.
+- If the database is down, the chart shows an error and the live values keep working.
+
+Formatting always uses the invariant culture, so a server with a Dutch locale still shows `42.5%`.
+
+Tests are bUnit component tests in `tests/Hanys.IntegrationTests/Components`. They cover loading, error and stale states, live re-rendering, unsubscribing when the page is left, container health, and the chart's ranges, refresh, failures, stale-result handling and downsampling.
+
 ### Metric retention
 
 A background service deletes raw metrics older than `MetricRetention:RawRetention`, 30 days by default. It runs at startup and then every `PurgeInterval` (6 hours by default), deleting in batches of `BatchSize` rows so it never holds long locks. A BRIN index on `recorded_at_utc` keeps the age lookup cheap. Set `MetricRetention:Enabled` to `false` to turn the purge off.

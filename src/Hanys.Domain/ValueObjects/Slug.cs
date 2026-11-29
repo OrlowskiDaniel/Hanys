@@ -30,6 +30,14 @@ public sealed partial record Slug
         return slug is not null;
     }
 
+    /// <summary>
+    /// Derives a slug from a free-form name: "Docker Host_01" becomes "docker-host-01". Runs of
+    /// characters that aren't letters or digits become single hyphens. Returns false when
+    /// nothing usable is left (e.g. "???").
+    /// </summary>
+    public static bool TryCreateFromName(string? name, [NotNullWhen(true)] out Slug? slug) =>
+        TryCreate(NonSlugCharacters().Replace(name?.Trim().ToLowerInvariant() ?? string.Empty, "-").Trim('-'), out slug);
+
     public override string ToString() => Value;
 
     private static string? Normalize(string? value) => value?.Trim().ToLowerInvariant();
@@ -53,4 +61,7 @@ public sealed partial record Slug
 
     [GeneratedRegex("^[a-z0-9]+(?:-[a-z0-9]+)*$", RegexOptions.CultureInvariant)]
     private static partial Regex Pattern();
+
+    [GeneratedRegex("[^a-z0-9]+", RegexOptions.CultureInvariant)]
+    private static partial Regex NonSlugCharacters();
 }

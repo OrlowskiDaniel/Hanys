@@ -13,8 +13,9 @@ namespace Hanys.Web.Realtime;
 /// <item><b>Status checks:</b> between polls it re-checks the status every
 /// <see cref="PublicMonitoringOptions.StatusCheckInterval"/>, so "data is stale" reaches
 /// clients even if no poll finishes (for example, a poll stuck on a slow Prometheus).</item>
-/// <item><b>Quiet:</b> it sends only when there's new data or the status changed, and nothing
-/// at all when no client is connected.</item>
+/// <item><b>Quiet:</b> it sends only when there's new data or the status changed.</item>
+/// <item><b>Two audiences:</b> hub clients over SignalR, and Blazor components in-process
+/// through <see cref="LiveMonitoringUpdates"/>.</item>
 /// </list>
 /// </summary>
 internal sealed partial class MonitoringBroadcaster(
@@ -22,6 +23,7 @@ internal sealed partial class MonitoringBroadcaster(
     IPublicMonitoringFeed feed,
     IHubContext<MonitoringHub, IMonitoringClient> hub,
     MonitoringConnections connections,
+    LiveMonitoringUpdates components,
     IOptions<PublicMonitoringOptions> options,
     ILogger<MonitoringBroadcaster> logger) : BackgroundService
 {
@@ -53,16 +55,23 @@ internal sealed partial class MonitoringBroadcaster(
             var update = feed.GetCurrent();
             var changed = newData || update.Status != knownStatus;
             knownStatus = update.Status;
-            if (!changed || connections.Count == 0)
+            if (!changed)
             {
                 continue;
             }
 
             try
             {
-                // Clients.All only targets live connections; dropped clients are skipped by SignalR.
-                await hub.Clients.All.MonitoringUpdated(update);
-                LogBroadcast(update.Status, connections.Count);
+                // Same update, same moment, for both audiences: Blazor components in-process,
+                // and SignalR clients of the hub (if any are connected).
+                await components.PublishAsync(update);
+                if (connections.Count > 0)
+                {
+                    // Clients.All only targets live connections; dropped clients are skipped by SignalR.
+                    await hub.Clients.All.MonitoringUpdated(update);
+                }
+
+                LogBroadcast(update.Status, connections.Count + components.SubscriberCount);
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
