@@ -22,6 +22,7 @@ public static class DependencyInjection
         services.AddSingleton<MonitoringState>();
         services.AddScoped<MonitoringPoller>();
         services.AddSingleton<ILiveMonitoringQueries, LiveMonitoringQueries>();
+        services.AddSingleton<IPublicMonitoringFeed, PublicMonitoringFeed>();
 
         return services;
     }

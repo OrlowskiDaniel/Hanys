@@ -52,6 +52,44 @@ public sealed class MonitoringState(IOptions<MonitoringPollingOptions> options, 
     private int _consecutiveFailures;
     private string? _lastErrorCode;
     private bool _persistenceFailing;
+    private long _version;
+    private TaskCompletionSource _changed = NewSignal();
+
+    /// <summary>Increases every time a poll finishes, successfully or not.</summary>
+    public long Version
+    {
+        get { lock (_gate) { return _version; } }
+    }
+
+    /// <summary>
+    /// Waits until a poll finishes after <paramref name="knownVersion"/>, or until
+    /// <paramref name="timeout"/> passes. Lets readers such as the SignalR broadcaster react the
+    /// moment new data arrives, without polling the state themselves.
+    /// </summary>
+    /// <returns>True when the state changed; false when the timeout passed first.</returns>
+    public async Task<bool> WaitForChangeAsync(long knownVersion, TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        Task changed;
+        lock (_gate)
+        {
+            if (_version != knownVersion)
+            {
+                return true;
+            }
+
+            changed = _changed.Task;
+        }
+
+        try
+        {
+            await changed.WaitAsync(timeout, timeProvider, cancellationToken);
+            return true;
+        }
+        catch (TimeoutException)
+        {
+            return false;
+        }
+    }
 
     /// <summary>The last good snapshot. Kept while Prometheus is down, so callers can show
     /// "last updated N minutes ago" instead of nothing; check <see cref="GetStatus"/> for freshness.</summary>
@@ -95,6 +133,7 @@ public sealed class MonitoringState(IOptions<MonitoringPollingOptions> options, 
             _lastAttemptAt = _lastSuccessAt = timeProvider.GetUtcNow();
             _consecutiveFailures = 0;
             _lastErrorCode = null;
+            SignalChange();
         }
     }
 
@@ -105,6 +144,7 @@ public sealed class MonitoringState(IOptions<MonitoringPollingOptions> options, 
         {
             _lastAttemptAt = timeProvider.GetUtcNow();
             _lastErrorCode = errorCode;
+            SignalChange();
             return ++_consecutiveFailures;
         }
     }
@@ -128,4 +168,16 @@ public sealed class MonitoringState(IOptions<MonitoringPollingOptions> options, 
             }
         }
     }
+
+    // Called under _gate. Completes the current waiters and arms a fresh signal for the next change.
+    private void SignalChange()
+    {
+        _version++;
+        var previous = _changed;
+        _changed = NewSignal();
+        previous.TrySetResult();
+    }
+
+    // RunContinuationsAsynchronously: waiters must not resume inside the lock, on the poller's thread.
+    private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 }

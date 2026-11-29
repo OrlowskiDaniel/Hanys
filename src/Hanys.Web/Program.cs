@@ -3,7 +3,9 @@ using Hanys.Infrastructure;
 using Hanys.Infrastructure.Persistence;
 using Hanys.Web;
 using Hanys.Web.Components;
+using Hanys.Contracts.Realtime;
 using Hanys.Web.Health;
+using Hanys.Web.Realtime;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using System.Text.Json;
@@ -21,6 +23,20 @@ builder.Services.AddApplication();
 builder.Services.AddInfrastructure();
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
+
+// Live monitoring over SignalR. Options are set for this hub only; Blazor's own circuit hub keeps its defaults.
+builder.Services.AddSignalR()
+    .AddHubOptions<MonitoringHub>(options =>
+    {
+        // Clients never send anything but protocol messages, so keep the inbound limit tiny.
+        options.MaximumReceiveMessageSize = 4 * 1024;
+        // Ping clients every 15s; drop a client that's been silent for 30s (about two missed pings).
+        options.KeepAliveInterval = TimeSpan.FromSeconds(15);
+        options.ClientTimeoutInterval = TimeSpan.FromSeconds(30);
+        options.EnableDetailedErrors = false;
+    });
+builder.Services.AddSingleton<MonitoringConnections>();
+builder.Services.AddHostedService<MonitoringBroadcaster>();
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 builder.Services.AddProblemDetails(options =>
 {
@@ -47,6 +63,8 @@ app.UseAntiforgery();
 
 app.MapHealthChecks("/health/live", CreateHealthCheckOptions("live"));
 app.MapHealthChecks("/health/ready", CreateHealthCheckOptions("ready"));
+
+app.MapHub<MonitoringHub>(MonitoringHubContract.Path);
 
 app.MapStaticAssets();
 app.MapRazorComponents<App>()
