@@ -63,6 +63,10 @@ public sealed class MonitoredServiceDefinition
 
     public ServiceNodeKind Kind { get; set; } = ServiceNodeKind.Service;
 
+    /// <summary>Slugs of services this one needs to work, e.g. Grafana depends on Prometheus.
+    /// Shown as arrows on the topology (only when both ends are public).</summary>
+    public List<string> DependsOn { get; set; } = [];
+
     /// <summary>Show on the public site. False unless set: names reveal what software runs where.</summary>
     public bool Public { get; set; }
 
@@ -119,6 +123,16 @@ public sealed class MonitoredServiceDefinition
         if (Parent is not null && !Hanys.Domain.ValueObjects.Slug.TryCreate(Parent, out _))
         {
             yield return "Parent must be a valid slug.";
+        }
+
+        if (DependsOn.Any(dependency => !Hanys.Domain.ValueObjects.Slug.TryCreate(dependency, out _)))
+        {
+            yield return "DependsOn must only contain valid slugs.";
+        }
+
+        if (DependsOn.Contains(Slug, StringComparer.OrdinalIgnoreCase))
+        {
+            yield return "A service cannot depend on itself.";
         }
 
         switch (Type)

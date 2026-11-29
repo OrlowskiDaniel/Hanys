@@ -1,0 +1,121 @@
+@using System.Globalization
+@using Hanys.Contracts.Responses
+
+@*
+    The diagram is drawn at its real pixel size inside a scrolling box. It isn't scaled to fit,
+    so labels stay readable on a phone (scroll sideways instead).
+    Nodes are keyboard-focusable buttons: Tab to move between them, Enter or Space to select.
+*@
+<div class="topo-scroll" tabindex="-1">
+    <svg class="topo-diagram" width="@F(_layout.Width)" height="@F(_height)" viewBox="0 0 @F(_layout.Width) @F(_height)"
+         role="group" aria-label="Homelab topology: @Topology.Nodes.Count nodes">
+        <defs>
+            <marker id="topo-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 0 L 10 5 L 0 10 z" class="topo-arrow-head" />
+            </marker>
+        </defs>
+
+        @* "Runs on": parent above, children below. *@
+        @foreach (var child in _layout.Nodes)
+        {
+            if (child.Node.ParentSlug is { } parentSlug && _layout.Find(parentSlug) is { } parent)
+            {
+                var (x1, y1, x2, y2) = (parent.CenterX, parent.Y + TopologyLayout.NodeHeight, child.CenterX, child.Y);
+                var mid = (y1 + y2) / 2;
+                <path class="topo-link @(IsRelated(child) || IsRelated(parent) ? "is-related" : null)"
+                      d="M @F(x1) @F(y1) C @F(x1) @F(mid), @F(x2) @F(mid), @F(x2) @F(y2)" />
+            }
+        }
+
+        @* "Depends on": dashed arrows, curving below the boxes. *@
+        @foreach (var dependency in Topology.Dependencies)
+        {
+            if (_layout.Find(dependency.From) is { } from && _layout.Find(dependency.To) is { } to)
+            {
+                var (y1, y2, dip) = Curve(from, to);
+                <path class="topo-dependency @(Selected is { } s && (s == dependency.From || s == dependency.To) ? "is-related" : null)"
+                      marker-end="url(#topo-arrow)"
+                      d="M @F(from.CenterX + 14) @F(y1) C @F(from.CenterX + 14) @F(dip), @F(to.CenterX - 14) @F(dip), @F(to.CenterX - 14) @F(y2 + 2)">
+                    <title>@NameOf(dependency.From) depends on @NameOf(dependency.To)</title>
+                </path>
+            }
+        }
+
+        @foreach (var placed in _layout.Nodes)
+        {
+            var node = placed.Node;
+            var selected = node.Slug == Selected;
+            <g class="topo-node kind-@node.Kind.ToLowerInvariant() status-@node.Status.ToLowerInvariant() @(selected ? "is-selected" : null)"
+               transform="translate(@F(placed.X) @F(placed.Y))"
+               role="button" tabindex="0" aria-pressed="@(selected ? "true" : "false")"
+               aria-label="@node.Name, @node.Kind.ToLowerInvariant(), @StatusText(node.Status)"
+               @onclick="() => OnSelect.InvokeAsync(node.Slug)"
+               @onkeydown="e => OnKeyAsync(e, node.Slug)">
+                <rect class="topo-box" width="@F(TopologyLayout.NodeWidth)" height="@F(TopologyLayout.NodeHeight)" rx="10" />
+                <rect class="topo-status-bar" width="5" height="@F(TopologyLayout.NodeHeight)" rx="2" />
+                <circle class="topo-dot" cx="@F(TopologyLayout.NodeWidth - 16)" cy="16" r="5" />
+                <g>
+                    <text class="topo-name" x="18" y="25">@Truncate(node.Name, 18)</text>
+                    <text class="topo-meta" x="18" y="43">@node.Kind.ToUpperInvariant() · @StatusText(node.Status)</text>
+                </g>
+            </g>
+        }
+    </svg>
+</div>
+
+@code {
+    private TopologyLayout _layout = new([], 0, 0);
+    private double _height;
+
+    [Parameter, EditorRequired] public TopologyResponse Topology { get; set; } = null!;
+
+    [Parameter] public string? Selected { get; set; }
+
+    [Parameter] public EventCallback<string> OnSelect { get; set; }
+
+    protected override void OnParametersSet()
+    {
+        _layout = TopologyLayout.Compute(Topology.Nodes);
+        // Dependency arrows curve below the boxes; make room so they aren't clipped.
+        var lowest = Topology.Dependencies
+            .Select(d => (From: _layout.Find(d.From), To: _layout.Find(d.To)))
+            .Where(pair => pair.From is not null && pair.To is not null)
+            .Select(pair => Curve(pair.From!, pair.To!).Dip)
+            .DefaultIfEmpty(0)
+            .Max();
+        _height = Math.Max(_layout.Height, lowest + 16);
+    }
+
+    /// <summary>Start, end and lowest point of a dependency arrow: it dips further the farther apart its ends are.</summary>
+    private static (double Y1, double Y2, double Dip) Curve(PlacedNode from, PlacedNode to)
+    {
+        var y1 = from.Y + TopologyLayout.NodeHeight;
+        var y2 = to.Y + TopologyLayout.NodeHeight;
+        return (y1, y2, Math.Max(y1, y2) + 30 + Math.Abs(from.X - to.X) / 12);
+    }
+
+    private async Task OnKeyAsync(KeyboardEventArgs e, string slug)
+    {
+        if (e.Key is "Enter" or " ")
+        {
+            await OnSelect.InvokeAsync(slug);
+        }
+    }
+
+    // A link is highlighted when it touches the selected node.
+    private bool IsRelated(PlacedNode placed) => placed.Node.Slug == Selected;
+
+    private string NameOf(string slug) => _layout.Find(slug)?.Node.Name ?? slug;
+
+    internal static string StatusText(string status) => status switch
+    {
+        "Healthy" => "Healthy",
+        "Degraded" => "Degraded",
+        "Unavailable" => "Down",
+        _ => "Unknown"
+    };
+
+    private static string Truncate(string text, int max) => text.Length <= max ? text : text[..(max - 1)] + "…";
+
+    private static string F(double value) => value.ToString("0.#", CultureInfo.InvariantCulture);
+}

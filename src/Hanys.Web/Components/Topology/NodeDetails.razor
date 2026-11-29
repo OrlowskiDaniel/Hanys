@@ -1,0 +1,176 @@
+@using Hanys.Application.Features.ServiceNodes
+@using Hanys.Contracts.Requests
+@using Hanys.Contracts.Responses
+@using Hanys.Web.Components.Monitoring
+@implements IDisposable
+@inject IServiceScopeFactory ScopeFactory
+@inject TimeProvider Time
+
+<aside class="content-card topo-details" aria-live="polite" aria-label="Details for @Node.Name">
+    <div class="topo-details-head">
+        <span class="card-kicker">@Node.Kind.ToUpperInvariant()</span>
+        <button type="button" class="topo-close" aria-label="Close details" @onclick="OnClose">×</button>
+    </div>
+    <h2>@Node.Name</h2>
+    <span class="topo-pill status-@Node.Status.ToLowerInvariant()"><i aria-hidden="true"></i>@TopologyDiagram.StatusText(Node.Status)</span>
+    @if (Node.Description is { } description)
+    {
+        <p class="topo-description">@description</p>
+    }
+
+    <dl class="topo-facts">
+        @if (Parent is { } parent)
+        {
+            <dt>Runs on</dt><dd>@parent.Name</dd>
+        }
+        @if (Children.Count > 0)
+        {
+            <dt>Runs</dt><dd>@string.Join(", ", Children.Select(c => c.Name))</dd>
+        }
+        @if (DependsOn.Count > 0)
+        {
+            <dt>Depends on</dt><dd>@string.Join(", ", DependsOn.Select(n => n.Name))</dd>
+        }
+        @if (UsedBy.Count > 0)
+        {
+            <dt>Used by</dt><dd>@string.Join(", ", UsedBy.Select(n => n.Name))</dd>
+        }
+
+        @if (Node.Kind == "Host")
+        {
+            <dt>CPU</dt><dd>@MonitoringFormat.Percent(Node.Live.CpuPercent)</dd>
+            <dt>Memory</dt><dd>@MonitoringFormat.Percent(Node.Live.MemoryPercent)</dd>
+            <dt>Disk</dt><dd>@MonitoringFormat.Percent(Node.Live.DiskPercent)</dd>
+            <dt>Uptime</dt><dd>@MonitoringFormat.Duration(Node.Live.UptimeSeconds)</dd>
+            <dt>Metrics</dt><dd>@(Node.Live.LastCheckedAtUtc is { } at ? MonitoringFormat.Age(Time.GetUtcNow() - at) : "none yet")</dd>
+        }
+        else
+        {
+            <dt>Last check</dt><dd>@(Node.Live.LastCheckedAtUtc is { } at ? MonitoringFormat.Age(Time.GetUtcNow() - at) : "not checked yet")</dd>
+            <dt>Response</dt><dd>@(Node.Live.ResponseMs is { } ms ? $"{ms:0} ms" : "—")</dd>
+            <dt>Result</dt><dd>@ResultText(Node.Live.LastResult)</dd>
+        }
+    </dl>
+
+    @if (Node.Kind != "Host")
+    {
+        <h3>Last 24 hours</h3>
+        @switch (_history)
+        {
+            case null when _historyFailed:
+                <p class="topo-muted">History is unavailable right now.</p>
+                break;
+            case null:
+                <p class="topo-muted"><span class="loading-spinner" aria-hidden="true"></span> Loading…</p>
+                break;
+            default:
+                <p class="topo-availability">
+                    <strong>@(_history.AvailabilityPercent is { } a ? $"{a:0.##}%" : "—")</strong> available
+                    @if (_history.UnknownSeconds > 0 && _history.AvailabilityPercent is not null)
+                    {
+                        <span class="topo-muted">(monitored for @MonitoringFormat.Duration(_history.UpSeconds + _history.DownSeconds))</span>
+                    }
+                </p>
+                @if (_history.Changes.Count == 0)
+                {
+                    <p class="topo-muted">No status changes.</p>
+                }
+                else
+                {
+                    <ol class="topo-changes">
+                        @foreach (var change in _history.Changes.Reverse().Take(5))
+                        {
+                            <li><span class="topo-dot-inline status-@change.To.ToLowerInvariant()"></span>
+                                @TopologyDiagram.StatusText(change.To) <span class="topo-muted">@MonitoringFormat.Age(Time.GetUtcNow() - change.ChangedAtUtc) · @ResultText(change.Reason)</span></li>
+                        }
+                    </ol>
+                }
+                break;
+        }
+    }
+</aside>
+
+@code {
+    private ServiceStatusHistoryResponse? _history;
+    private bool _historyFailed;
+    private (string Slug, string Status)? _loadedFor;
+    private CancellationTokenSource? _loading;
+
+    [Parameter, EditorRequired] public TopologyNodeResponse Node { get; set; } = null!;
+
+    [Parameter, EditorRequired] public TopologyResponse Topology { get; set; } = null!;
+
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private TopologyNodeResponse? Parent => Topology.Nodes.FirstOrDefault(n => n.Slug == Node.ParentSlug);
+
+    private List<TopologyNodeResponse> Children => Topology.Nodes.Where(n => n.ParentSlug == Node.Slug).ToList();
+
+    private List<TopologyNodeResponse> DependsOn => Related(Topology.Dependencies.Where(d => d.From == Node.Slug).Select(d => d.To));
+
+    private List<TopologyNodeResponse> UsedBy => Related(Topology.Dependencies.Where(d => d.To == Node.Slug).Select(d => d.From));
+
+    private List<TopologyNodeResponse> Related(IEnumerable<string> slugs) =>
+        slugs.Select(slug => Topology.Nodes.FirstOrDefault(n => n.Slug == slug)).OfType<TopologyNodeResponse>().ToList();
+
+    protected override async Task OnParametersSetAsync()
+    {
+        // Reload when another node is selected, or this node's status changed (new history entry).
+        var key = (Node.Slug, Node.Status);
+        if (Node.Kind == "Host" || key == _loadedFor)
+        {
+            return;
+        }
+
+        if (_loadedFor?.Slug != Node.Slug)
+        {
+            _history = null; // Different node: show "Loading…", not the previous node's history.
+        }
+
+        _loadedFor = key;
+        _historyFailed = false;
+        _loading?.Cancel();
+        _loading = new CancellationTokenSource();
+        var token = _loading.Token;
+        try
+        {
+            // A fresh scope: in Blazor Server a scoped DbContext would otherwise live as long as the tab.
+            await using var scope = ScopeFactory.CreateAsyncScope();
+            var result = await scope.ServiceProvider.GetRequiredService<IServiceStatusQueries>()
+                .GetHistoryAsync(Node.Slug, new ServiceHistoryRequest(), token);
+            if (!token.IsCancellationRequested)
+            {
+                _history = result.IsSuccess ? result.Value : null;
+                _historyFailed = !result.IsSuccess;
+            }
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            _historyFailed = true;
+            _history = null;
+        }
+        catch (OperationCanceledException)
+        {
+            // A newer selection took over.
+        }
+    }
+
+    private static string ResultText(string? code) => code switch
+    {
+        null => "—",
+        "ok" => "OK",
+        "slow" => "Slow response",
+        "timeout" => "Timed out",
+        "connection_failed" => "Connection refused",
+        "dns_error" => "Name not found",
+        "tls_error" => "TLS error",
+        _ when code.StartsWith("http_", StringComparison.Ordinal) => $"HTTP {code[5..]}",
+        _ => code
+    };
+
+    public void Dispose()
+    {
+        _loading?.Cancel();
+        _loading?.Dispose();
+    }
+}
