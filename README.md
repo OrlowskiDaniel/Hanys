@@ -387,6 +387,30 @@ After Prometheus comes back, the first successful poll can take up to `MaxBackof
 
 Settings live under `Monitoring:Polling` (`Enabled`, `Interval`, `MaxBackoff`, `StaleAfter`, `MaxFallbackAge`, `PersistMetrics`, `PersistInterval`) and are validated at start-up.
 
+### Live updates (SignalR)
+
+Dashboards receive metrics live from the hub at `/hubs/monitoring` (`MonitoringHubContract.Path`), as a single event, `MonitoringUpdated`, carrying a `MonitoringUpdate` from `Hanys.Contracts.Realtime`.
+
+| When | What's sent |
+|---|---|
+| A client connects (or reconnects) | The current state, immediately, so nobody waits for the next poll |
+| A poll finishes | New data, to every connected client. With the defaults that's every 15 s. |
+| The status changes between polls | For example, data turning stale while a poll is stuck. Checked every `Monitoring:Public:StatusCheckInterval` (5 s). |
+
+Nothing is sent when nothing changed, or when no client is connected. The broadcaster wakes when `MonitoringState` changes rather than polling Prometheus itself, so the number of clients never affects the load on Prometheus.
+
+**Public by design, so the data is sanitized.** Everything sent goes through `IPublicMonitoringFeed`:
+- **Containers:** only those named in `Monitoring:Public:Containers` are included. Everything else on the server stays private, because a container's name says what software runs there. An empty list shows none.
+- **Never sent:** image names and versions, Compose project names, error details, internal addresses.
+- **No data:** `Status` says `Starting` or `Unavailable`, with empty lists.
+
+**Connections:**
+- **Read-only.** The hub has no client-callable methods; calling one returns "Method does not exist". Inbound messages are capped at 4 KB.
+- **Keep-alive.** The server pings every 15 s and drops a client that's been silent for 30 s.
+- **Disconnects.** Closed or dropped connections are removed by SignalR and logged at debug level, since browsers disconnect all the time. These settings apply to this hub only; Blazor's own circuit hub keeps its defaults.
+
+Not done yet: per-client connection limits and rate limiting (Phase 8), and authentication. This hub is public by design.
+
 ### Metric retention
 
 A background service deletes raw metrics older than `MetricRetention:RawRetention`, 30 days by default. It runs at startup and then every `PurgeInterval` (6 hours by default), deleting in batches of `BatchSize` rows so it never holds long locks. A BRIN index on `recorded_at_utc` keeps the age lookup cheap. Set `MetricRetention:Enabled` to `false` to turn the purge off.

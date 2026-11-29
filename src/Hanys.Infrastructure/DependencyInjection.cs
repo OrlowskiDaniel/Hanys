@@ -121,6 +121,12 @@ public static class DependencyInjection
         services.AddSingleton<IValidateOptions<MonitoringPollingOptions>, OptionsValidator<MonitoringPollingOptions>>(
             _ => new OptionsValidator<MonitoringPollingOptions>(options => options.Validate()));
         services.AddHostedService<MonitoringBackgroundService>();
+
+        services.AddOptions<PublicMonitoringOptions>()
+            .BindConfiguration(PublicMonitoringOptions.SectionName)
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<PublicMonitoringOptions>, OptionsValidator<PublicMonitoringOptions>>(
+            _ => new OptionsValidator<PublicMonitoringOptions>(options => options.Validate()));
     }
 
     /// <summary>Reports every problem from an options class's own Validate() method at start-up.</summary>
