@@ -1,0 +1,145 @@
+@page "/dashboard"
+@using Hanys.Contracts.Realtime
+@using Hanys.Web.Components.Monitoring
+@using Hanys.Web.Realtime
+@implements IAsyncDisposable
+@inject ILiveMonitoringUpdates LiveUpdates
+@inject TimeProvider Time
+
+<PageTitle>Homelab — Hanys</PageTitle>
+
+<section class="page-intro page-intro-row">
+    <div>
+        <span class="eyebrow"><span class="eyebrow-dot"></span> Live homelab</span>
+        <h1>The systems <span>behind the site.</span></h1>
+        <p>Live, read-only metrics from the server this site runs on, updated as Prometheus collects them.</p>
+    </div>
+    <div class="dash-status">
+        <LiveStatusBadge Status="@_update.Status" IsStale="@_update.IsStale" IsInteractive="@_interactive" />
+        @if (_update.DataAsOfUtc is { } asOf)
+        {
+            <span class="dash-updated">Updated @MonitoringFormat.Age(Time.GetUtcNow() - asOf)</span>
+        }
+    </div>
+</section>
+
+@if (_update.Hosts.Count == 0)
+{
+    @if (_update.Status == "Starting")
+    {
+        <section class="dash-state" role="status">
+            <span class="loading-spinner" aria-hidden="true"></span>
+            <div><strong>Collecting the first metrics…</strong><p>This takes a few seconds after the server starts.</p></div>
+        </section>
+    }
+    else
+    {
+        <section class="dash-state is-error" role="alert">
+            <span class="notice-icon" aria-hidden="true">!</span>
+            <div>
+                <strong>Live metrics are unavailable right now.</strong>
+                <p>The monitoring system isn't answering. The rest of the site works normally, and this page updates by itself once it's back.</p>
+            </div>
+        </section>
+    }
+}
+else
+{
+    @if (_update.IsStale && _update.DataAsOfUtc is { } staleSince)
+    {
+        <div class="notice-banner dash-stale" role="status">
+            <span class="notice-icon" aria-hidden="true">◷</span>
+            <p><strong>Showing the last known values from @MonitoringFormat.Age(Time.GetUtcNow() - staleSince).</strong>
+                The monitoring system isn't answering right now; live updates resume automatically.</p>
+        </div>
+    }
+
+    @foreach (var host in _update.Hosts)
+    {
+        <section class="dash-host" aria-label="@host.Host">
+            <div class="usage-grid">
+                <UsageTile Label="CPU" Percent="@host.CpuPercent"
+                           Detail="@(host.CpuPercent is null ? "Measuring…" : "All cores, last minute")" />
+                <UsageTile Label="MEMORY" Percent="@host.Memory?.UsedPercent"
+                           Detail="@(host.Memory is { } m ? $"{MonitoringFormat.Bytes(m.UsedBytes)} of {MonitoringFormat.Bytes(m.TotalBytes)}" : null)" />
+                <UsageTile Label="DISK" Percent="@host.Disk?.UsedPercent" WarnAt="85" CriticalAt="95"
+                           Detail="@(host.Disk is { } d ? $"{MonitoringFormat.Bytes(d.UsedBytes)} of {MonitoringFormat.Bytes(d.TotalBytes)}" : null)" />
+                <article class="content-card usage-tile usage-uptime">
+                    <span class="card-kicker">UPTIME</span>
+                    <strong class="usage-value">@MonitoringFormat.Duration(host.UptimeSeconds)</strong>
+                    <span class="usage-detail">Since the last reboot of @host.Host</span>
+                </article>
+            </div>
+            <HistoryChart Host="@host.Host" />
+        </section>
+    }
+
+    <ContainerTable Containers="@_update.Containers" />
+}
+
+@code {
+    /// <summary>How often the page re-renders between updates, so "updated 12 s ago" stays true.</summary>
+    internal static readonly TimeSpan ClockInterval = TimeSpan.FromSeconds(5);
+
+    private MonitoringUpdate _update = null!;
+    private bool _interactive;
+    private IDisposable? _subscription;
+    private PeriodicTimer? _clock;
+    private CancellationTokenSource? _stop;
+
+    protected override void OnInitialized() => _update = LiveUpdates.GetCurrent();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // OnAfterRender only runs once the page is interactive, never while prerendering,
+        // so this is the right place to start listening.
+        if (!firstRender)
+        {
+            return;
+        }
+
+        _interactive = true;
+        _subscription = LiveUpdates.Subscribe(update => InvokeAsync(() =>
+        {
+            _update = update;
+            StateHasChanged();
+        }));
+        // Catch anything that changed between the first render and subscribing.
+        _update = LiveUpdates.GetCurrent();
+        StateHasChanged();
+
+        _stop = new CancellationTokenSource();
+        _clock = new PeriodicTimer(ClockInterval, Time);
+        _ = TickAsync(_stop.Token);
+        await Task.CompletedTask;
+    }
+
+    private async Task TickAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (await _clock!.WaitForNextTickAsync(cancellationToken))
+            {
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Page left or circuit closed.
+        }
+    }
+
+    // Runs when the user navigates away or the browser disconnects for good (circuit closed).
+    // Unsubscribing here is what keeps closed tabs from leaking subscribers.
+    public async ValueTask DisposeAsync()
+    {
+        _subscription?.Dispose();
+        if (_stop is not null)
+        {
+            await _stop.CancelAsync();
+            _stop.Dispose();
+        }
+
+        _clock?.Dispose();
+    }
+}

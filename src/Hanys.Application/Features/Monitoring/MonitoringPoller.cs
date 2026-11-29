@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using Hanys.Application.Interfaces.Monitoring;
 using Hanys.Application.Interfaces.Persistence;
 using Hanys.Domain.Entities;
@@ -111,7 +110,7 @@ public sealed partial class MonitoringPoller(
     /// </summary>
     private async Task<Guid?> FindOrRegisterHostAsync(string hostName, CancellationToken cancellationToken)
     {
-        if (!Slug.TryCreate(ToSlugText(hostName), out var slug))
+        if (!Slug.TryCreateFromName(hostName, out var slug))
         {
             LogUnusableHostName(hostName);
             return null;
@@ -127,13 +126,6 @@ public sealed partial class MonitoringPoller(
         LogRegisteredHost(hostName, slug.Value);
         return node.Id;
     }
-
-    /// <summary>"Docker Host_01" becomes "docker-host-01".</summary>
-    internal static string ToSlugText(string name) =>
-        NonSlugCharacters().Replace(name.Trim().ToLowerInvariant(), "-").Trim('-');
-
-    [GeneratedRegex("[^a-z0-9]+", RegexOptions.CultureInvariant)]
-    private static partial Regex NonSlugCharacters();
 
     [LoggerMessage(Level = LogLevel.Warning,
         Message = "Monitoring data is unavailable ({ErrorCode}); keeping the last snapshot and retrying with back-off")]

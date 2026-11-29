@@ -189,6 +189,26 @@ public sealed class MonitoringHubTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Blazor_components_get_the_same_updates_without_any_hub_connection()
+    {
+        // The dashboard page subscribes in-process; it must not depend on a SignalR hub client existing.
+        var live = _factory.Services.GetRequiredService<ILiveMonitoringUpdates>();
+        var received = new BlockingCollection<MonitoringUpdate>();
+        using var subscription = live.Subscribe(update =>
+        {
+            received.Add(update);
+            return Task.CompletedTask;
+        });
+        Assert.Equal(0, _factory.Services.GetRequiredService<MonitoringConnections>().Count);
+
+        PublishSnapshot(cpu: 61, "web", "vaultwarden");
+
+        Assert.True(received.TryTake(out var update, TimeSpan.FromSeconds(10)));
+        Assert.Equal(61, update.Hosts[0].CpuPercent);
+        Assert.Equal(["web"], update.Containers.Select(container => container.Name)); // Same sanitizing.
+    }
+
+    [Fact]
     public async Task The_hub_is_read_only()
     {
         var (connection, _) = await ConnectAsync();

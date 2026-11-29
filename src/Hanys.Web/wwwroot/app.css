@@ -455,3 +455,103 @@ dialog#components-reconnect-modal::backdrop { background: rgba(9,18,14,.55); }
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+/* ---- Live homelab dashboard (/dashboard) ---------------------------------------------------- */
+
+:root { --ok: #2f9e69; --warn: var(--orange); --bad: #c8463c; }
+:root[data-theme="dark"] { --ok: #6fd6a0; --bad: #f08a80; }
+
+.dash-status { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; padding-bottom: 8px; }
+.dash-updated { color: var(--muted); font: 10px 'DM Mono', monospace; }
+
+/* Status badge. The data state comes from the server (live-*); the connection state is set on
+   <html data-connection> by connection-status.js and takes over when the circuit drops. */
+.live-badge { display: inline-flex; align-items: center; gap: 8px; padding: 6px 11px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); font: 500 11px 'DM Mono', monospace; white-space: nowrap; }
+.live-badge i { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.live-badge-reconnecting, .live-badge-offline { display: none; }
+.live-live i { background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 20%, transparent); animation: live-pulse 2s ease-in-out infinite; }
+.live-delayed i { background: var(--warn); }
+.live-down i { background: var(--bad); }
+.live-waiting i, .live-connecting i { animation: live-pulse 1s ease-in-out infinite; }
+:root[data-connection="reconnecting"] .live-badge i,
+:root[data-connection="offline"] .live-badge i { background: var(--warn); animation: none; box-shadow: none; }
+:root[data-connection="offline"] .live-badge i { background: var(--bad); }
+:root[data-connection="reconnecting"] .live-badge-data,
+:root[data-connection="offline"] .live-badge-data { display: none; }
+:root[data-connection="reconnecting"] .live-badge-reconnecting { display: inline; }
+:root[data-connection="offline"] .live-badge-offline { display: inline; }
+@keyframes live-pulse { 50% { opacity: .35; } }
+
+.dash-state { display: flex; align-items: center; gap: 14px; padding: 26px 28px; border: 1px solid var(--line); border-radius: 11px; background: var(--surface); }
+.dash-state strong { display: block; font: 700 15px 'Manrope', sans-serif; }
+.dash-state p { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
+.dash-state.is-error { border-color: color-mix(in srgb, var(--bad) 35%, var(--line)); }
+.dash-state.is-error .notice-icon { color: var(--bad); font-weight: 700; }
+.dash-stale { margin: 0 0 16px; border-color: color-mix(in srgb, var(--warn) 40%, var(--line)); }
+.dash-stale .notice-icon { color: var(--warn); }
+
+.dash-host { display: grid; gap: 14px; margin-bottom: 14px; }
+.usage-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.usage-tile { display: flex; flex-direction: column; gap: 9px; padding: 19px 20px; }
+.usage-value { font: 700 30px/1.1 'Manrope', sans-serif; letter-spacing: -1px; font-variant-numeric: tabular-nums; }
+.usage-detail { color: var(--muted); font-size: 11px; }
+.usage-meter { height: 6px; overflow: hidden; border-radius: 999px; background: var(--line); }
+.usage-meter span { display: block; height: 100%; border-radius: inherit; background: var(--ok); transition: width .6s ease; }
+.usage-warning .usage-meter span { background: var(--warn); }
+.usage-critical .usage-meter span { background: var(--bad); }
+.usage-critical .usage-value { color: var(--bad); }
+.usage-unknown .usage-meter span { width: 0 !important; }
+.usage-uptime .usage-value { margin-bottom: 15px; }
+
+.dash-card-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 14px; }
+.dash-card-heading h2 { margin: 6px 0 0; font: 700 18px 'Manrope', sans-serif; letter-spacing: -.4px; }
+.dash-count { color: var(--muted); font: 10px 'DM Mono', monospace; }
+.dash-empty { margin: 0; color: var(--muted); font-size: 12px; }
+
+.history-card, .container-card { padding: 20px 22px; }
+.range-picker { display: inline-flex; padding: 3px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-raised); }
+.range-picker button { padding: 4px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font: 11px 'DM Mono', monospace; cursor: pointer; }
+.range-picker button.is-active { background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+.history-placeholder { display: flex; min-height: 220px; align-items: center; justify-content: center; gap: 10px; color: var(--muted); font-size: 12px; text-align: center; }
+.history-placeholder.is-error { color: var(--bad); }
+.history-plot { position: relative; padding: 0 0 20px 38px; }
+.history-chart { display: block; width: 100%; height: 200px; }
+.history-chart .grid { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.history-y-axis { position: absolute; top: 0; bottom: 20px; left: 0; width: 32px; }
+.history-y-axis span { position: absolute; right: 0; transform: translateY(-50%); }
+.history-y-axis, .history-x-axis { color: var(--muted); font: 10px 'DM Mono', monospace; }
+.history-x-axis { display: flex; justify-content: space-between; margin-top: 4px; }
+.history-chart polyline { fill: none; stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.series-cpu, .legend-cpu::before { stroke: var(--accent-strong); background: var(--accent-strong); }
+.series-memory, .legend-memory::before { stroke: var(--blue); background: var(--blue); }
+.series-disk, .legend-disk::before { stroke: var(--purple); background: var(--purple); }
+.history-legend { display: flex; flex-wrap: wrap; gap: 18px; margin-top: 10px; color: var(--muted); font-size: 11px; }
+.history-legend span::before { display: inline-block; width: 10px; height: 3px; margin-right: 7px; border-radius: 2px; vertical-align: middle; content: ''; }
+.history-legend strong { color: var(--ink); font-variant-numeric: tabular-nums; }
+
+.table-scroll { overflow-x: auto; }
+.container-table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+.container-table th, .container-table td { padding: 10px 12px 10px 0; border-top: 1px solid var(--line); text-align: left; white-space: nowrap; }
+.container-table thead th { border-top: 0; color: var(--muted); font: 500 9px 'DM Mono', monospace; letter-spacing: 1px; text-transform: uppercase; }
+.container-table tbody th { font-weight: 600; }
+.container-service, .container-limit { margin-left: 6px; color: var(--muted); font-size: 10px; font-weight: 400; }
+.container-table tr.is-stopped { color: var(--muted); }
+.health-badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 10px; font-weight: 600; }
+.health-healthy { background: color-mix(in srgb, var(--ok) 14%, transparent); color: var(--ok); }
+.health-unhealthy { background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); }
+.health-stopped { background: color-mix(in srgb, var(--bad) 13%, transparent); color: var(--bad); }
+.health-neutral { background: var(--surface-raised); color: var(--muted); }
+
+@media (max-width: 1100px) { .usage-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 680px) {
+    .page-intro-row:has(.dash-status) { flex-direction: column; align-items: flex-start; }
+    .dash-status { align-items: flex-start; }
+    .usage-grid { grid-template-columns: minmax(0, 1fr); }
+    .dash-card-heading { flex-direction: column; }
+    .history-card, .container-card { padding: 16px; }
+    .history-chart { height: 160px; }
+    /* Keep every column on screen: drop the secondary details, not the data. */
+    .container-service, .container-limit, .container-table .col-uptime { display: none; }
+    .container-table th, .container-table td { padding-right: 8px; font-size: 11px; }
+}
+@media (prefers-reduced-motion: reduce) { .live-badge i { animation: none !important; } .usage-meter span { transition: none; } }

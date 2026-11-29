@@ -1,0 +1,71 @@
+@using Hanys.Contracts.Realtime
+
+<div class="content-card container-card">
+    <div class="dash-card-heading">
+        <div><span class="card-kicker">CONTAINERS</span><h2>Services</h2></div>
+        <span class="dash-count">@Containers.Count(c => c.IsRunning) / @Containers.Count running</span>
+    </div>
+
+    @if (Containers.Count == 0)
+    {
+        <p class="dash-empty">No containers are published on this dashboard.</p>
+    }
+    else
+    {
+        <div class="table-scroll">
+            <table class="container-table">
+                <thead>
+                    <tr><th scope="col">Container</th><th scope="col">Health</th><th scope="col">CPU</th><th scope="col">Memory</th><th scope="col" class="col-uptime">Uptime</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var container in Containers)
+                    {
+                        <tr class="@(container.IsRunning ? null : "is-stopped")">
+                            <th scope="row">
+                                <span class="container-name">@container.Name</span>
+                                @if (container.Service is { } service && service != container.Name)
+                                {
+                                    <span class="container-service">@service</span>
+                                }
+                            </th>
+                            <td><span class="health-badge health-@HealthClass(container)">@HealthText(container)</span></td>
+                            <td>@(container.IsRunning ? MonitoringFormat.Cores(container.CpuCores) : "—")</td>
+                            <td>
+                                @(container.IsRunning ? MonitoringFormat.Bytes(container.MemoryBytes) : "—")
+                                @if (container is { IsRunning: true, MemoryLimitBytes: > 0, MemoryBytes: not null })
+                                {
+                                    <span class="container-limit">of @MonitoringFormat.Bytes(container.MemoryLimitBytes)</span>
+                                }
+                            </td>
+                            <td class="col-uptime">@(container.IsRunning ? MonitoringFormat.Duration(container.UptimeSeconds) : "—")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<ContainerMetricsUpdate> Containers { get; set; } = [];
+
+    // A stopped container's last health result says nothing about now, so "Stopped" wins.
+    private static string HealthClass(ContainerMetricsUpdate container) => !container.IsRunning
+        ? "stopped"
+        : container.Health switch
+        {
+            "Healthy" => "healthy",
+            "Unhealthy" => "unhealthy",
+            _ => "neutral"
+        };
+
+    private static string HealthText(ContainerMetricsUpdate container) => !container.IsRunning
+        ? "Stopped"
+        : container.Health switch
+        {
+            "Healthy" => "Healthy",
+            "Unhealthy" => "Unhealthy",
+            "NoHealthCheck" => "Running",
+            _ => "Unknown"
+        };
+}

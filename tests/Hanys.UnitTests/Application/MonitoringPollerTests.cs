@@ -170,13 +170,6 @@ public sealed class MonitoringPollerTests
         Assert.Equal(0, _state.ConsecutiveFailures);
     }
 
-    [Theory]
-    [InlineData("docker-host", "docker-host")]
-    [InlineData("Docker Host_01", "docker-host-01")]
-    [InlineData("  node.lan  ", "node-lan")]
-    public void Host_names_become_slugs(string name, string expected) =>
-        Assert.Equal(expected, MonitoringPoller.ToSlugText(name));
-
     [Fact]
     public async Task A_host_name_that_cannot_be_a_slug_is_skipped_with_a_warning()
     {
