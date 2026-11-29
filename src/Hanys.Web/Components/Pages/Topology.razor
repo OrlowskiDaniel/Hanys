@@ -1,0 +1,142 @@
+@page "/topology"
+@using Hanys.Contracts.Responses
+@using Hanys.Web.Components.Topology
+@using Hanys.Web.Realtime
+@implements IAsyncDisposable
+@inject ITopologyUpdates Updates
+@inject NavigationManager Navigation
+@inject TimeProvider Time
+
+<PageTitle>Topology — Hanys</PageTitle>
+
+<section class="page-intro page-intro-row">
+    <div>
+        <span class="eyebrow"><span class="eyebrow-dot"></span> Homelab topology</span>
+        <h1>How it <span>fits together.</span></h1>
+        <p>What runs where, what depends on what, and how each part is doing right now. Select a node for details.</p>
+    </div>
+    <div class="dash-status">
+        <span class="topo-pill status-@_topology.OverallStatus.ToLowerInvariant()" role="status">
+            <i aria-hidden="true"></i>@(_topology.IsLoaded ? OverallText : "Loading…")
+        </span>
+    </div>
+</section>
+
+@if (!_topology.IsLoaded)
+{
+    <section class="dash-state" role="status">
+        <span class="loading-spinner" aria-hidden="true"></span>
+        <div><strong>Loading the topology…</strong><p>This takes a moment after the server starts.</p></div>
+    </section>
+}
+else if (_topology.Nodes.Count == 0)
+{
+    <section class="dash-state">
+        <span class="notice-icon" aria-hidden="true">◇</span>
+        <div><strong>Nothing to show yet.</strong><p>No public nodes are configured.</p></div>
+    </section>
+}
+else
+{
+    <div class="topo-layout @(SelectedNode is not null ? "has-selection" : null)">
+        <div class="content-card topo-canvas">
+            <TopologyDiagram Topology="@_topology" Selected="@SelectedNode?.Slug" OnSelect="SelectAsync" />
+            <TopologyList Topology="@_topology" Selected="@SelectedNode?.Slug" OnSelect="SelectAsync" />
+            <div class="topo-legend" aria-label="Legend">
+                <span><i class="topo-dot-inline status-healthy"></i>Healthy</span>
+                <span><i class="topo-dot-inline status-degraded"></i>Degraded</span>
+                <span><i class="topo-dot-inline status-unavailable"></i>Down</span>
+                <span><i class="topo-dot-inline status-unknown"></i>Unknown</span>
+                <span><i class="topo-line-sample"></i>Runs on</span>
+                <span><i class="topo-line-sample is-dependency"></i>Depends on</span>
+            </div>
+        </div>
+        @if (SelectedNode is { } node)
+        {
+            <NodeDetails Node="@node" Topology="@_topology" OnClose="() => SelectAsync(null)" />
+        }
+    </div>
+}
+
+@code {
+    internal static readonly TimeSpan ClockInterval = TimeSpan.FromSeconds(5);
+
+    private TopologyResponse _topology = null!;
+    private IDisposable? _subscription;
+    private PeriodicTimer? _clock;
+    private CancellationTokenSource? _stop;
+
+    /// <summary>The selected node, from the URL (?node=grafana), so a selection can be shared.</summary>
+    [SupplyParameterFromQuery(Name = "node")]
+    public string? NodeParameter { get; set; }
+
+    private TopologyNodeResponse? SelectedNode => _topology.Nodes.FirstOrDefault(n => n.Slug == NodeParameter);
+
+    private string OverallText => _topology.OverallStatus switch
+    {
+        "Healthy" => "All systems healthy",
+        "Degraded" => "Some systems degraded",
+        "Unavailable" => "Systems down",
+        _ => "Status unknown"
+    };
+
+    protected override void OnInitialized() => _topology = Updates.GetCurrent();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // Only once interactive (never while prerendering): start listening for live changes.
+        if (!firstRender)
+        {
+            return;
+        }
+
+        _subscription = Updates.Subscribe(update => InvokeAsync(() =>
+        {
+            _topology = update;
+            StateHasChanged();
+        }));
+        _topology = Updates.GetCurrent();
+        StateHasChanged();
+
+        // Re-render now and then so "checked 12 s ago" stays true between pushes.
+        _stop = new CancellationTokenSource();
+        _clock = new PeriodicTimer(ClockInterval, Time);
+        _ = TickAsync(_stop.Token);
+        await Task.CompletedTask;
+    }
+
+    private async Task TickAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (await _clock!.WaitForNextTickAsync(cancellationToken))
+            {
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Page left or circuit closed.
+        }
+    }
+
+    // Selecting updates the URL (replacing the history entry), which sets NodeParameter.
+    private Task SelectAsync(string? slug)
+    {
+        var next = slug == NodeParameter ? null : slug;
+        Navigation.NavigateTo(Navigation.GetUriWithQueryParameter("node", next), replace: true);
+        return Task.CompletedTask;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _subscription?.Dispose();
+        if (_stop is not null)
+        {
+            await _stop.CancelAsync();
+            _stop.Dispose();
+        }
+
+        _clock?.Dispose();
+    }
+}

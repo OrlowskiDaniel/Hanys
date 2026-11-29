@@ -1,3 +1,4 @@
+using Hanys.Application.Common;
 using Hanys.Application.Interfaces.Monitoring;
 using Microsoft.Extensions.Options;
 
@@ -52,14 +53,10 @@ public sealed class MonitoringState(IOptions<MonitoringPollingOptions> options, 
     private int _consecutiveFailures;
     private string? _lastErrorCode;
     private bool _persistenceFailing;
-    private long _version;
-    private TaskCompletionSource _changed = NewSignal();
+    private readonly ChangeSignal _changes = new(timeProvider);
 
     /// <summary>Increases every time a poll finishes, successfully or not.</summary>
-    public long Version
-    {
-        get { lock (_gate) { return _version; } }
-    }
+    public long Version => _changes.Version;
 
     /// <summary>
     /// Waits until a poll finishes after <paramref name="knownVersion"/>, or until
@@ -67,29 +64,8 @@ public sealed class MonitoringState(IOptions<MonitoringPollingOptions> options, 
     /// moment new data arrives, without polling the state themselves.
     /// </summary>
     /// <returns>True when the state changed; false when the timeout passed first.</returns>
-    public async Task<bool> WaitForChangeAsync(long knownVersion, TimeSpan timeout, CancellationToken cancellationToken)
-    {
-        Task changed;
-        lock (_gate)
-        {
-            if (_version != knownVersion)
-            {
-                return true;
-            }
-
-            changed = _changed.Task;
-        }
-
-        try
-        {
-            await changed.WaitAsync(timeout, timeProvider, cancellationToken);
-            return true;
-        }
-        catch (TimeoutException)
-        {
-            return false;
-        }
-    }
+    public Task<bool> WaitForChangeAsync(long knownVersion, TimeSpan timeout, CancellationToken cancellationToken) =>
+        _changes.WaitForChangeAsync(knownVersion, timeout, cancellationToken);
 
     /// <summary>The last good snapshot. Kept while Prometheus is down, so callers can show
     /// "last updated N minutes ago" instead of nothing; check <see cref="GetStatus"/> for freshness.</summary>
@@ -133,7 +109,7 @@ public sealed class MonitoringState(IOptions<MonitoringPollingOptions> options, 
             _lastAttemptAt = _lastSuccessAt = timeProvider.GetUtcNow();
             _consecutiveFailures = 0;
             _lastErrorCode = null;
-            SignalChange();
+            _changes.Signal();
         }
     }
 
@@ -144,7 +120,7 @@ public sealed class MonitoringState(IOptions<MonitoringPollingOptions> options, 
         {
             _lastAttemptAt = timeProvider.GetUtcNow();
             _lastErrorCode = errorCode;
-            SignalChange();
+            _changes.Signal();
             return ++_consecutiveFailures;
         }
     }
@@ -168,16 +144,4 @@ public sealed class MonitoringState(IOptions<MonitoringPollingOptions> options, 
             }
         }
     }
-
-    // Called under _gate. Completes the current waiters and arms a fresh signal for the next change.
-    private void SignalChange()
-    {
-        _version++;
-        var previous = _changed;
-        _changed = NewSignal();
-        previous.TrySetResult();
-    }
-
-    // RunContinuationsAsynchronously: waiters must not resume inside the lock, on the poller's thread.
-    private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 }

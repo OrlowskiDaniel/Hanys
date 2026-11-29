@@ -475,6 +475,32 @@ Each service gets its own named `HttpClient` (`service-check:{slug}`), configure
 
 On the homelab, point the URLs at the Compose service names, for example `Monitoring__ServiceChecks__Services__0__Url=http://prometheus:9090/-/ready`.
 
+### Topology (`/topology`)
+
+The **Topology** page shows what runs where (hosts above the services on them), what depends on what (dashed arrows), and each node's live health.
+- **Selection.** Select a node, by click or by keyboard (Tab, then Enter or Space), to see its details. The selection is kept in the URL (`/topology?node=grafana`), so it can be shared.
+- **Narrow screens.** On phones the diagram is replaced by an indented list with the same nodes, statuses, dependencies and selection. A sideways-scrolling diagram would hide most of the nodes.
+
+| Node | Status comes from | Details |
+|---|---|---|
+| Service | Its live health check (or its stored status until the first check since start-up) | Runs on, depends on and used by; last check, response time and result; 24-hour availability and recent status changes |
+| Host | Its metrics: **Healthy** while fresh metrics arrive, **Degraded** when they're stale, **Unavailable** when they've stopped | What runs on it; CPU, memory, disk and uptime |
+
+**Dependencies** are configured per service: `"DependsOn": ["prometheus"]` under `Monitoring:ServiceChecks:Services`. An arrow is only drawn when both ends are public.
+
+**How it stays live and cheap:**
+- `TopologyState` reads the node structure from the database every minute.
+- Status and details come from memory: `ServiceHealthTracker` and `MonitoringState`. Any number of viewers costs no database queries.
+- `TopologyBroadcaster` wakes the moment a health check or metrics poll finishes, and pushes the new topology to open pages in-process, only when something visible changed. In tests, a status change reaches subscribers within milliseconds.
+- History (24-hour availability) is only loaded for the selected node, in a fresh DI scope.
+
+**Visibility** follows the same rules as everywhere else: only public nodes, private parents never named, and dependencies only between public nodes. The rules live in `TopologyBuilder`, a pure function covered by unit tests.
+
+**Rendering:**
+- The diagram is SVG with a deterministic tidy-tree layout (`TopologyLayout`). It's guarded against cycles in bad data.
+- It's drawn at real size, scaling down only to fit its column.
+- Nodes are focusable buttons with descriptive labels, for example "Grafana, service, healthy".
+
 ### Metric retention
 
 A background service deletes raw metrics older than `MetricRetention:RawRetention`, 30 days by default. It runs at startup and then every `PurgeInterval` (6 hours by default), deleting in batches of `BatchSize` rows so it never holds long locks. A BRIN index on `recorded_at_utc` keeps the age lookup cheap. Set `MetricRetention:Enabled` to `false` to turn the purge off.

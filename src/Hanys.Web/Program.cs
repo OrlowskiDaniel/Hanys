@@ -38,6 +38,9 @@ builder.Services.AddSignalR()
 builder.Services.AddSingleton<MonitoringConnections>();
 builder.Services.AddSingleton<LiveMonitoringUpdates>();
 builder.Services.AddSingleton<ILiveMonitoringUpdates>(services => services.GetRequiredService<LiveMonitoringUpdates>());
+builder.Services.AddSingleton<TopologyUpdates>();
+builder.Services.AddSingleton<ITopologyUpdates>(services => services.GetRequiredService<TopologyUpdates>());
+builder.Services.AddHostedService<TopologyBroadcaster>();
 builder.Services.AddHostedService<MonitoringBroadcaster>();
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 builder.Services.AddProblemDetails(options =>

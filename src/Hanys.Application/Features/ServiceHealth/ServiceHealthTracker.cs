@@ -1,3 +1,4 @@
+using Hanys.Application.Common;
 using Hanys.Application.Interfaces.Monitoring;
 using Hanys.Domain.Enums;
 
@@ -23,10 +24,21 @@ public sealed record ServiceHealthSnapshot(
 /// </list>
 /// Also remembers which status was last stored, so a failed database write is retried.
 /// </summary>
-public sealed class ServiceHealthTracker
+public sealed class ServiceHealthTracker(TimeProvider timeProvider)
 {
     private readonly Lock _gate = new();
     private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
+    private readonly ChangeSignal _changes = new(timeProvider);
+
+    public ServiceHealthTracker() : this(TimeProvider.System)
+    {
+    }
+
+    /// <summary>Increases with every recorded check (status, response time or result).</summary>
+    public long Version => _changes.Version;
+
+    public Task<bool> WaitForChangeAsync(long knownVersion, TimeSpan timeout, CancellationToken cancellationToken) =>
+        _changes.WaitForChangeAsync(knownVersion, timeout, cancellationToken);
 
     public IReadOnlyList<ServiceHealthSnapshot> GetAll()
     {
@@ -46,6 +58,19 @@ public sealed class ServiceHealthTracker
 
     /// <returns>The new snapshot, and the reason code when its status differs from what's stored.</returns>
     public (ServiceHealthSnapshot Snapshot, string? PendingReason) Record(
+        MonitoredServiceDefinition service, ProbeResult result, DateTimeOffset checkedAtUtc)
+    {
+        try
+        {
+            return RecordCore(service, result, checkedAtUtc);
+        }
+        finally
+        {
+            _changes.Signal();
+        }
+    }
+
+    private (ServiceHealthSnapshot Snapshot, string? PendingReason) RecordCore(
         MonitoredServiceDefinition service, ProbeResult result, DateTimeOffset checkedAtUtc)
     {
         lock (_gate)
