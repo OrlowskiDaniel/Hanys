@@ -91,7 +91,10 @@ public static class DependencyInjection
                 // The defaults (100 requests in 30s before tripping) suit busy services. Hanys
                 // makes a few calls per poll, so trip after a handful of failures and then fail
                 // fast for 15s instead of hammering a struggling Prometheus.
-                resilience.CircuitBreaker.MinimumThroughput = 4;
+                // The breaker counts attempts, retries included. Requiring two calls' worth means
+                // one call's retries can never trip it on their own (otherwise the breaker would
+                // silently cap MaxRetryAttempts); it opens once a second call also fails.
+                resilience.CircuitBreaker.MinimumThroughput = 2 * (options.MaxRetryAttempts + 1);
                 resilience.CircuitBreaker.FailureRatio = 0.5;
                 resilience.CircuitBreaker.BreakDuration = TimeSpan.FromSeconds(15);
                 // The resilience library requires at least twice the attempt timeout.

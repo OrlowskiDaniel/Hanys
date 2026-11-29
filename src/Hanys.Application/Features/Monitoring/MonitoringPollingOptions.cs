@@ -19,6 +19,13 @@ public sealed class MonitoringPollingOptions
     /// </summary>
     public TimeSpan StaleAfter { get; set; } = TimeSpan.FromMinutes(1);
 
+    /// <summary>
+    /// The oldest snapshot readers are still given as a fallback while Prometheus is down,
+    /// marked stale. Older than this, readers get "unavailable" instead: a container list from
+    /// an hour ago is more misleading than no list.
+    /// </summary>
+    public TimeSpan MaxFallbackAge { get; set; } = TimeSpan.FromMinutes(15);
+
     /// <summary>Store host metrics in PostgreSQL for history (the server_metrics table).</summary>
     public bool PersistMetrics { get; set; } = true;
 
@@ -43,6 +50,11 @@ public sealed class MonitoringPollingOptions
         if (StaleAfter < Interval)
         {
             yield return $"{SectionName}:{nameof(StaleAfter)} must be at least {nameof(Interval)}.";
+        }
+
+        if (MaxFallbackAge < StaleAfter)
+        {
+            yield return $"{SectionName}:{nameof(MaxFallbackAge)} must be at least {nameof(StaleAfter)}.";
         }
 
         if (PersistInterval < Interval)

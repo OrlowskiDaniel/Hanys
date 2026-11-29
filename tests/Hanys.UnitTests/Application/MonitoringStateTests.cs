@@ -106,6 +106,20 @@ public sealed class MonitoringStateTests
     }
 
     [Fact]
+    public void A_poll_that_never_finishes_does_not_stay_healthy()
+    {
+        // Regression: found in a live outage test. The poll in flight took ~12s to fail, and
+        // readers saw Healthy the whole time while the data aged.
+        _state.RecordSuccess(Snapshot(Start));
+
+        _time.Advance(TimeSpan.FromSeconds(30));
+        Assert.Equal(MonitoringHealth.Healthy, _state.GetStatus().Health);
+
+        _time.Advance(TimeSpan.FromSeconds(31)); // Past StaleAfter with no new result at all.
+        Assert.Equal(MonitoringHealth.Unavailable, _state.GetStatus().Health);
+    }
+
+    [Fact]
     public void A_success_resets_the_failure_count()
     {
         _state.RecordFailure("x");

@@ -27,7 +27,10 @@ public sealed class PrometheusOptions
     /// </summary>
     public TimeSpan TotalTimeout { get; set; } = TimeSpan.FromSeconds(6);
 
-    /// <summary>Retries for transient failures (connection errors, timeouts, 5xx, 429).</summary>
+    /// <summary>
+    /// Retries for transient failures (connection errors, timeouts, 5xx, 429). The resilience
+    /// library requires at least 1.
+    /// </summary>
     public int MaxRetryAttempts { get; set; } = 2;
 
     public IEnumerable<string> Validate()
@@ -47,9 +50,9 @@ public sealed class PrometheusOptions
             yield return $"{SectionName}:{nameof(TotalTimeout)} must be at least {nameof(AttemptTimeout)}.";
         }
 
-        if (MaxRetryAttempts is < 0 or > 5)
+        if (MaxRetryAttempts is < 1 or > 5)
         {
-            yield return $"{SectionName}:{nameof(MaxRetryAttempts)} must be between 0 and 5.";
+            yield return $"{SectionName}:{nameof(MaxRetryAttempts)} must be between 1 and 5.";
         }
     }
 }
