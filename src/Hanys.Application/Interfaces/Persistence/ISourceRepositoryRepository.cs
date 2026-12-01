@@ -13,6 +13,9 @@ public interface ISourceRepositoryRepository
 
     Task<int> CountActiveAsync(CancellationToken cancellationToken = default);
 
+    /// <summary>Tracked for updates, removed or not; null if never synchronized.</summary>
+    Task<SourceRepository?> GetByGitHubIdAsync(long gitHubId, CancellationToken cancellationToken = default);
+
     void Add(SourceRepository repository);
 }
 

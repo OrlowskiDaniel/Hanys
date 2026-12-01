@@ -1,3 +1,4 @@
+using Hanys.Application.Interfaces.Identity;
 using Hanys.Application.Interfaces.Persistence;
 using Hanys.Domain.Entities;
 using Hanys.Domain.ValueObjects;
@@ -82,6 +83,36 @@ internal sealed class InMemoryServerMetricRepository : IServerMetricRepository
 
     public Task<int> DeleteRecordedBeforeAsync(DateTimeOffset cutoffUtc, int batchSize, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException();
+}
+
+internal sealed class InMemoryAuditLogRepository : IAuditLogRepository
+{
+    public List<AuditLogEntry> Items { get; } = [];
+
+    public void Add(AuditLogEntry entry) => Items.Add(entry);
+
+    public Task<IReadOnlyList<AuditLogEntry>> ListRecentAsync(int take, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<AuditLogEntry>>(Items.OrderByDescending(entry => entry.OccurredAtUtc).Take(take).ToList());
+}
+
+internal sealed class InMemoryMaintenanceModeRepository : IMaintenanceModeRepository
+{
+    public MaintenanceMode? Item { get; private set; }
+
+    public Task<MaintenanceMode?> GetAsync(CancellationToken cancellationToken = default) => Task.FromResult(Item);
+
+    public void Add(MaintenanceMode mode) => Item = mode;
+}
+
+internal sealed class FixedActor(Actor actor) : ICurrentActor
+{
+    public static readonly Actor Admin = new(Guid.Parse("01938a9e-0000-7000-8000-000000000001"), "octo-admin");
+
+    public FixedActor() : this(Admin)
+    {
+    }
+
+    public Task<Actor> GetAsync(CancellationToken cancellationToken = default) => Task.FromResult(actor);
 }
 
 internal sealed class FakeUnitOfWork : IUnitOfWork

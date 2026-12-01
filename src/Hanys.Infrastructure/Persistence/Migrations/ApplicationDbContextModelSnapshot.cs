@@ -23,6 +23,86 @@ namespace Hanys.Infrastructure.Persistence.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("Hanys.Domain.Entities.AuditLogEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("action");
+
+                    b.Property<Guid?>("ActorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_id");
+
+                    b.Property<string>("ActorName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("actor_name");
+
+                    b.Property<string>("Details")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("details");
+
+                    b.Property<DateTimeOffset>("OccurredAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("occurred_at_utc");
+
+                    b.Property<string>("Target")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("target");
+
+                    b.HasKey("Id")
+                        .HasName("pk_audit_log_entries");
+
+                    b.HasIndex("OccurredAtUtc")
+                        .IsDescending()
+                        .HasDatabaseName("ix_audit_log_entries_occurred_at_utc");
+
+                    b.ToTable("audit_log_entries", (string)null);
+                });
+
+            modelBuilder.Entity("Hanys.Domain.Entities.MaintenanceMode", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("ChangedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("changed_at_utc");
+
+                    b.Property<string>("ChangedBy")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("changed_by");
+
+                    b.Property<bool>("IsEnabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_enabled");
+
+                    b.Property<string>("Message")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("message");
+
+                    b.HasKey("Id")
+                        .HasName("pk_maintenance_mode");
+
+                    b.ToTable("maintenance_mode", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_maintenance_mode_single_row", "id = 1");
+                        });
+                });
+
             modelBuilder.Entity("Hanys.Domain.Entities.Project", b =>
                 {
                     b.Property<Guid>("Id")
@@ -327,6 +407,15 @@ namespace Hanys.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("CreatedOnGitHubAtUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_on_github_at_utc");
+
+                    b.Property<string>("CustomDescription")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("custom_description");
+
+                    b.Property<DateTimeOffset?>("CustomDescriptionUpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("custom_description_updated_at_utc");
 
                     b.Property<string>("DefaultBranch")
                         .IsRequired()

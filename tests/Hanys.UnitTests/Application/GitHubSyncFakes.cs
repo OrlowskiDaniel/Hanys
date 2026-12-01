@@ -79,6 +79,9 @@ internal sealed class InMemorySourceRepositoryRepository : ISourceRepositoryRepo
     public Task<int> CountActiveAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult(Items.Count(repository => !repository.IsRemoved));
 
+    public Task<SourceRepository?> GetByGitHubIdAsync(long gitHubId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Items.SingleOrDefault(repository => repository.GitHubId == gitHubId));
+
     public void Add(SourceRepository repository) => Items.Add(repository);
 
     public SourceRepository Single(string name) => Items.Single(repository => repository.Name == name);

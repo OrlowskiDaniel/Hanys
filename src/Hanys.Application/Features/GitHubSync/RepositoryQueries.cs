@@ -94,7 +94,7 @@ internal sealed class RepositoryQueries(
     private static RepositoryResponse ToResponse(SourceRepository repository) => new(
         repository.Name,
         repository.FullName,
-        repository.Description,
+        repository.DisplayDescription,
         repository.HtmlUrl.AbsoluteUri,
         repository.Homepage?.AbsoluteUri,
         repository.PrimaryLanguage,

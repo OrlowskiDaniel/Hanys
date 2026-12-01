@@ -1,4 +1,6 @@
 using AspNet.Security.OAuth.GitHub;
+using Hanys.Application.Features.Audit;
+using Hanys.Application.Interfaces.Persistence;
 using Hanys.Infrastructure.Identity;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Identity;
@@ -65,11 +67,19 @@ internal static class AccountEndpoints
                 [FromForm] string? returnUrl,
                 HttpContext context,
                 IAntiforgery antiforgery,
-                SignInManager<ApplicationUser> signInManager) =>
+                SignInManager<ApplicationUser> signInManager,
+                AuditTrail audit,
+                IUnitOfWork unitOfWork) =>
             {
                 if (!await antiforgery.IsRequestValidAsync(context))
                 {
                     return FormExpired();
+                }
+
+                if (context.User.Identity?.IsAuthenticated == true)
+                {
+                    audit.Record(CurrentActor.From(context.User), AuditActions.SignedOut, target: null);
+                    await unitOfWork.SaveChangesAsync(context.RequestAborted);
                 }
 
                 await signInManager.SignOutAsync();

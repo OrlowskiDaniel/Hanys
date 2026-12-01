@@ -26,6 +26,9 @@ public static class ApiErrorCodes
 
     public const string InternalError = "internal_error";
 
+    /// <summary>The site is down for maintenance (503); retry after the <c>Retry-After</c> header's seconds.</summary>
+    public const string Maintenance = "maintenance";
+
     /// <summary>Fallback for any other status code.</summary>
     public const string HttpError = "http_error";
 }

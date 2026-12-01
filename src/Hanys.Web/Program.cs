@@ -78,6 +78,8 @@ app.UseHanysApi();
 app.UseHttpsRedirection();
 // Before antiforgery, so tokens are tied to the signed-in user. Also guards everything under /admin.
 app.UseHanysAuthentication();
+// After authentication, so signed-in admins can still browse the site while it's closed.
+app.UseMiddleware<MaintenanceMiddleware>();
 app.UseAntiforgery();
 
 app.MapHealthChecks("/health/live", CreateHealthCheckOptions("live"));

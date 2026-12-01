@@ -52,6 +52,8 @@ internal static class AuthenticationSetup
             .AddClaimsPrincipalFactory<HanysClaimsPrincipalFactory>();
         services.Configure<SecurityStampValidatorOptions>(options => options.ValidationInterval = RevalidationInterval);
         services.AddScoped<GitHubSignIn>();
+        services.AddHttpContextAccessor();
+        services.AddScoped<Hanys.Application.Interfaces.Identity.ICurrentActor, CurrentActor>();
 
         services.AddAuthentication(options =>
             {

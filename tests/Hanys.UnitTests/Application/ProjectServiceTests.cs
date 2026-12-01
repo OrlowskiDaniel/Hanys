@@ -1,4 +1,5 @@
 using Hanys.Application.Common;
+using Hanys.Application.Features.Audit;
 using Hanys.Application.Features.Projects;
 using Hanys.Contracts.Requests;
 using Microsoft.Extensions.Time.Testing;
@@ -12,9 +13,11 @@ public sealed class ProjectServiceTests
     private readonly InMemoryProjectRepository _projects = new();
     private readonly FakeUnitOfWork _unitOfWork = new();
     private readonly FakeTimeProvider _time = new(Now);
+    private readonly InMemoryAuditLogRepository _audit = new();
     private readonly ProjectService _service;
 
-    public ProjectServiceTests() => _service = new ProjectService(_projects, _unitOfWork, _time);
+    public ProjectServiceTests() =>
+        _service = new ProjectService(_projects, _unitOfWork, new AuditTrail(_audit, new FixedActor(), _time), _time);
 
     private static CreateProjectRequest ValidCreate(string slug = "hanys") =>
         new("  Hanys ", slug, " A portfolio. ", "https://github.com/OrlowskiDaniel/Hanys", 1);

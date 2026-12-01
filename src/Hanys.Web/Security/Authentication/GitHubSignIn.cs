@@ -1,6 +1,9 @@
 using System.Globalization;
 using System.Security.Claims;
 using AspNet.Security.OAuth.GitHub;
+using Hanys.Application.Features.Audit;
+using Hanys.Application.Interfaces.Identity;
+using Hanys.Application.Interfaces.Persistence;
 using Hanys.Infrastructure.Identity;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
@@ -31,6 +34,8 @@ internal sealed partial class GitHubSignIn(
     UserManager<ApplicationUser> userManager,
     RoleManager<IdentityRole<Guid>> roleManager,
     IOptionsMonitor<AdminAccessOptions> access,
+    AuditTrail audit,
+    IUnitOfWork unitOfWork,
     ILogger<GitHubSignIn> logger)
 {
     public const string ReturnUrlItem = "hanys.returnUrl";
@@ -54,6 +59,8 @@ internal sealed partial class GitHubSignIn(
         {
             await signInManager.Context.SignOutAsync(IdentityConstants.ExternalScheme);
             LogNotAllowlisted(logger, gitHubId, login);
+            audit.Record(new Actor(null, login ?? $"github-{gitHubId}"), AuditActions.SignInDenied, $"github:{gitHubId}", "Not on the admin allowlist.");
+            await unitOfWork.SaveChangesAsync();
             return new(GitHubSignInResult.Denied, AccountPaths.AccessDenied);
         }
 
@@ -68,6 +75,8 @@ internal sealed partial class GitHubSignIn(
         }
 
         LogSignedIn(logger, user.Id, gitHubId);
+        audit.Record(new Actor(user.Id, user.UserName!), AuditActions.SignedIn, $"github:{gitHubId}");
+        await unitOfWork.SaveChangesAsync();
         var returnUrl = info.AuthenticationProperties?.Items.TryGetValue(ReturnUrlItem, out var value) == true ? value : null;
         return new(GitHubSignInResult.SignedIn, ReturnUrls.Sanitize(returnUrl));
     }

@@ -40,6 +40,21 @@ internal sealed partial class GitHubSyncBackgroundService(
         }
 
         LogStarted(settings.Interval, gitHubOptions.Value.HasToken);
+        state.MarkSchedulerActive(true);
+        try
+        {
+            await RunLoopAsync(settings, stoppingToken);
+        }
+        finally
+        {
+            state.MarkSchedulerActive(false);
+        }
+
+        LogStopped();
+    }
+
+    private async Task RunLoopAsync(GitHubSyncOptions settings, CancellationToken stoppingToken)
+    {
         if (!await DelayAsync(settings.StartupDelay, stoppingToken))
         {
             return;
@@ -49,6 +64,7 @@ internal sealed partial class GitHubSyncBackgroundService(
         while (!stoppingToken.IsCancellationRequested)
         {
             GitHubSyncResult? result = null;
+            state.ConsumeRunRequest();
             try
             {
                 await using var scope = scopeFactory.CreateAsyncScope();
@@ -87,21 +103,17 @@ internal sealed partial class GitHubSyncBackgroundService(
                 break;
             }
         }
-
-        LogStopped();
     }
 
+    /// <summary>Waits for the delay or a manual run request (admin "Sync now"), whichever comes first.</summary>
+    /// <returns>False when shutting down.</returns>
     private async Task<bool> DelayAsync(TimeSpan delay, CancellationToken stoppingToken)
     {
-        try
-        {
-            await Task.Delay(delay, timeProvider, stoppingToken);
-            return true;
-        }
-        catch (OperationCanceledException)
-        {
-            return false;
-        }
+        using var wait = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+        var delayTask = Task.Delay(delay, timeProvider, wait.Token);
+        await Task.WhenAny(delayTask, state.RunRequested);
+        await wait.CancelAsync();
+        return !stoppingToken.IsCancellationRequested;
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "GitHub sync disabled (GitHub:Sync:Enabled is false)")]

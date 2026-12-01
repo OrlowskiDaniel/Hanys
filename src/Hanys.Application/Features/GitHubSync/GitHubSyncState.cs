@@ -44,6 +44,34 @@ public sealed class GitHubSyncState
     private DateTimeOffset? _lastSucceeded;
     private DateTimeOffset? _nextRun;
     private int _consecutiveFailures;
+    private bool _schedulerActive;
+    private bool _runRequested;
+    private DateTimeOffset? _lastManualRequest;
+    private TaskCompletionSource _runRequest = NewRunRequest();
+
+    /// <summary>
+    /// Minimum time between manual runs. Every run spends GitHub rate limit, and a run that has
+    /// just finished has nothing new to find.
+    /// </summary>
+    public static readonly TimeSpan ManualRunCooldown = TimeSpan.FromMinutes(1);
+
+    /// <summary>True while the background scheduler is running (sync enabled and configured).</summary>
+    public bool IsSchedulerActive
+    {
+        get { lock (_gate) { return _schedulerActive; } }
+    }
+
+    /// <summary>A manual run was requested and hasn't started yet.</summary>
+    public bool IsRunRequested
+    {
+        get { lock (_gate) { return _runRequested; } }
+    }
+
+    /// <summary>Completes when a manual run is requested. For the scheduler's wait between runs.</summary>
+    public Task RunRequested
+    {
+        get { lock (_gate) { return _runRequest.Task; } }
+    }
 
     public int ConsecutiveFailures
     {
@@ -98,6 +126,64 @@ public sealed class GitHubSyncState
         }
     }
 
+    public void MarkSchedulerActive(bool active)
+    {
+        lock (_gate)
+        {
+            _schedulerActive = active;
+        }
+    }
+
+    /// <summary>
+    /// Asks the scheduler to run now instead of at its next scheduled time. Runs still happen one
+    /// at a time on the scheduler, so a request can never start a second, concurrent run.
+    /// </summary>
+    public ManualSyncRequest RequestRun(DateTimeOffset nowUtc)
+    {
+        lock (_gate)
+        {
+            if (!_schedulerActive)
+            {
+                return ManualSyncRequest.SchedulerNotRunning;
+            }
+
+            if (_runningSince is not null)
+            {
+                return ManualSyncRequest.AlreadyRunning;
+            }
+
+            if (_runRequested)
+            {
+                return ManualSyncRequest.AlreadyRequested;
+            }
+
+            if (_lastManualRequest is { } last && nowUtc - last < ManualRunCooldown)
+            {
+                return ManualSyncRequest.TooSoon;
+            }
+
+            _runRequested = true;
+            _lastManualRequest = nowUtc;
+            _runRequest.TrySetResult();
+            return ManualSyncRequest.Accepted;
+        }
+    }
+
+    /// <summary>For the scheduler, as a run starts: any pending request is now being served.</summary>
+    public void ConsumeRunRequest()
+    {
+        lock (_gate)
+        {
+            _runRequested = false;
+            if (_runRequest.Task.IsCompleted)
+            {
+                _runRequest = NewRunRequest();
+            }
+        }
+    }
+
+    private static TaskCompletionSource NewRunRequest() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+
     public void ScheduleNext(DateTimeOffset atUtc)
     {
         lock (_gate)
@@ -105,4 +191,19 @@ public sealed class GitHubSyncState
             _nextRun = atUtc;
         }
     }
+}
+
+public enum ManualSyncRequest
+{
+    Accepted,
+
+    /// <summary>Sync is disabled or GitHub isn't configured, so there's no scheduler to run it.</summary>
+    SchedulerNotRunning,
+
+    AlreadyRunning,
+
+    AlreadyRequested,
+
+    /// <summary>Within <see cref="GitHubSyncState.ManualRunCooldown"/> of the last manual request.</summary>
+    TooSoon
 }

@@ -64,6 +64,8 @@ public static class DependencyInjection
         services.AddScoped<IServiceStatusChangeRepository, ServiceStatusChangeRepository>();
         services.AddScoped<ISourceRepositoryRepository, SourceRepositoryRepository>();
         services.AddScoped<IRepositorySyncRunRepository, RepositorySyncRunRepository>();
+        services.AddScoped<IAuditLogRepository, AuditLogRepository>();
+        services.AddScoped<IMaintenanceModeRepository, MaintenanceModeRepository>();
     }
 
     private static void AddMonitoring(this IServiceCollection services)
@@ -215,6 +217,7 @@ public static class DependencyInjection
             _ => new OptionsValidator<MetricRetentionOptions>(options => options.Validate()));
 
         services.AddHostedService<MetricRetentionBackgroundService>();
+        services.AddHostedService<MaintenanceStateLoader>();
 
         services.AddOptions<MonitoringPollingOptions>()
             .BindConfiguration(MonitoringPollingOptions.SectionName)
