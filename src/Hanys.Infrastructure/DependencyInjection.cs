@@ -1,10 +1,13 @@
+using System.Net;
 using System.Net.Http.Headers;
 using Hanys.Application.Features.Metrics;
 using Hanys.Application.Features.Monitoring;
 using Hanys.Application.Features.ServiceHealth;
+using Hanys.Application.Interfaces.GitHub;
 using Hanys.Application.Interfaces.Monitoring;
 using Hanys.Application.Interfaces.Persistence;
 using Hanys.Infrastructure.BackgroundJobs;
+using Hanys.Infrastructure.GitHub;
 using Hanys.Infrastructure.Monitoring;
 using Hanys.Infrastructure.Monitoring.Prometheus;
 using Hanys.Infrastructure.Monitoring.ServiceChecks;
@@ -25,6 +28,7 @@ public static class DependencyInjection
         services.AddHttpClient();
         services.AddPersistence();
         services.AddMonitoring();
+        services.AddGitHub();
         services.AddBackgroundJobs();
         return services;
     }
@@ -116,6 +120,65 @@ public static class DependencyInjection
             _ => new OptionsValidator<ServiceCheckOptions>(options => options.Validate()));
         services.AddSingleton<IConfigureOptions<HttpClientFactoryOptions>, ServiceCheckHttpClients>();
         services.AddSingleton<IServiceProbe, ServiceProbe>();
+    }
+
+    private static void AddGitHub(this IServiceCollection services)
+    {
+        services.AddOptions<GitHubOptions>()
+            .BindConfiguration(GitHubOptions.SectionName)
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<GitHubOptions>, OptionsValidator<GitHubOptions>>(
+            _ => new OptionsValidator<GitHubOptions>(options => options.Validate()));
+
+        // Rate limits and ETags must outlive the transient typed client.
+        services.AddSingleton<GitHubRateLimiter>();
+        services.AddSingleton<GitHubResponseCache>();
+
+        services.AddHttpClient<GitHubClient>((serviceProvider, client) =>
+            {
+                var options = serviceProvider.GetRequiredService<IOptions<GitHubOptions>>().Value;
+                client.BaseAddress = new Uri(options.ApiBaseUrl.AbsoluteUri.TrimEnd('/') + "/");
+                client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
+                // GitHub rejects requests without a User-Agent.
+                client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("Hanys", "1.0"));
+                client.DefaultRequestHeaders.Add("X-GitHub-Api-Version", "2022-11-28");
+                if (options.HasToken)
+                {
+                    client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", options.Token);
+                }
+
+                client.Timeout = options.TotalTimeout + TimeSpan.FromSeconds(5);
+            })
+            // Same pipeline as Prometheus: total timeout -> retry -> circuit breaker -> attempt timeout.
+            .AddStandardResilienceHandler()
+            .Configure((HttpStandardResilienceOptions resilience, IServiceProvider serviceProvider) =>
+            {
+                var options = serviceProvider.GetRequiredService<IOptions<GitHubOptions>>().Value;
+
+                resilience.TotalRequestTimeout.Timeout = options.TotalTimeout;
+                resilience.AttemptTimeout.Timeout = options.AttemptTimeout;
+
+                // A 429 is a rate limit, not a blip: retrying spends more of the limit and can
+                // turn a secondary limit into a ban. GitHubRateLimiter handles it instead, so it
+                // is neither retried nor counted by the circuit breaker.
+                resilience.Retry.ShouldHandle = args => ValueTask.FromResult(IsTransient(args.Outcome));
+                resilience.CircuitBreaker.ShouldHandle = args => ValueTask.FromResult(IsTransient(args.Outcome));
+                resilience.Retry.MaxRetryAttempts = options.MaxRetryAttempts;
+                resilience.Retry.Delay = TimeSpan.FromSeconds(1);
+                resilience.Retry.DisableForUnsafeHttpMethods();
+
+                resilience.CircuitBreaker.MinimumThroughput = 2 * (options.MaxRetryAttempts + 1);
+                resilience.CircuitBreaker.FailureRatio = 0.5;
+                resilience.CircuitBreaker.BreakDuration = TimeSpan.FromSeconds(30);
+                resilience.CircuitBreaker.SamplingDuration =
+                    TimeSpan.FromTicks(Math.Max(TimeSpan.FromSeconds(60).Ticks, options.AttemptTimeout.Ticks * 2));
+
+                static bool IsTransient(Polly.Outcome<HttpResponseMessage> outcome) =>
+                    HttpClientResiliencePredicates.IsTransient(outcome)
+                    && outcome.Result?.StatusCode != HttpStatusCode.TooManyRequests;
+            });
+
+        services.AddScoped<IGitHubService, GitHubService>();
     }
 
     private static void AddBackgroundJobs(this IServiceCollection services)
