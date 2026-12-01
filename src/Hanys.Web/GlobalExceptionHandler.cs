@@ -1,3 +1,4 @@
+using Hanys.Web.Api;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 using System.Text.Json;
@@ -13,17 +14,28 @@ public sealed class GlobalExceptionHandler(
         Exception exception,
         CancellationToken cancellationToken)
     {
-        logger.LogError(exception, "Unhandled exception while processing {RequestPath}", httpContext.Request.Path);
+        // A request the framework couldn't read (e.g. a malformed route or query value; thrown
+        // rather than answered in Development) is the client's mistake, not a server error.
+        var status = StatusCodes.Status500InternalServerError;
+        if (exception is BadHttpRequestException badRequest)
+        {
+            status = badRequest.StatusCode;
+            logger.LogWarning(exception, "Bad request to {RequestPath}", httpContext.Request.Path);
+        }
+        else
+        {
+            logger.LogError(exception, "Unhandled exception while processing {RequestPath}", httpContext.Request.Path);
+        }
 
-        httpContext.Response.StatusCode = StatusCodes.Status500InternalServerError;
+        httpContext.Response.StatusCode = status;
 
         var problemDetails = new ProblemDetails
         {
-            Status = StatusCodes.Status500InternalServerError,
-            Title = "An unexpected error occurred.",
+            Status = status,
+            Title = ApiProblems.TitleFor(status),
             Instance = httpContext.Request.Path
         };
-        problemDetails.Extensions["traceId"] = httpContext.TraceIdentifier;
+        problemDetails.Extensions[ApiProblems.TraceIdKey] = httpContext.TraceIdentifier;
 
         var written = await problemDetailsService.TryWriteAsync(new ProblemDetailsContext
         {

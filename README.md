@@ -505,6 +505,24 @@ The **Topology** page shows what runs where (hosts above the services on them), 
 
 A background service deletes raw metrics older than `MetricRetention:RawRetention`, 30 days by default. It runs at startup and then every `PurgeInterval` (6 hours by default), deleting in batches of `BatchSize` rows so it never holds long locks. A BRIN index on `recorded_at_utc` keeps the age lookup cheap. Set `MetricRetention:Enabled` to `false` to turn the purge off.
 
+### Public API (`/api/v1`)
+
+A read-only REST API. The interactive reference is at `/api/docs` and the OpenAPI 3.1 document at `/openapi/v1.json`.
+
+| Endpoint | Returns |
+|---|---|
+| `GET /api/v1/status` | Overall status plus monitoring, services and GitHub sync summaries. Built from memory, so it's cheap to poll. |
+| `GET /api/v1/metrics` | Current host and container metrics, sanitized like the live dashboard. |
+| `GET /api/v1/services`, `/services/{slug}`, `/services/{slug}/history?from=&to=` | Public nodes only. History covers 24 hours by default, 30 days at most. |
+| `GET /api/v1/projects`, `/projects/{slug}`, `/repositories` | Featured projects and the synced GitHub repositories. |
+| `GET /api/v1/resume` | The résumé from `src/Hanys.Web/resume.json`, re-read when the file changes. Returns 404 when `Name` is empty. |
+
+**Contract:**
+- **Success:** `{ "data": …, "meta": { "apiVersion", "generatedAtUtc", "count" } }`. `count` is only on lists.
+- **Failure:** RFC 9457 problem details (`application/problem+json`) with a stable `code` (for example `project.not_found`, `validation_failed` or `route_not_found`) and a `traceId`. Validation errors list `errors` by field. Unknown routes, unknown versions (`api_version_unsupported`), wrong methods (405) and unhandled exceptions get the same shape. Paths outside `/api` keep the HTML not-found page.
+
+**Versioning:** the version is in the URL. Every API response carries an `api-supported-versions` header. A breaking change goes in a new version that is mapped and documented next to `v1`; adding fields isn't breaking.
+
 ### Tests
 
 `tests/Hanys.IntegrationTests` starts a throwaway `postgres:17-alpine` container with Testcontainers, so Docker must be running. The tests apply the migrations and check relationships, constraints and the readiness endpoint.
