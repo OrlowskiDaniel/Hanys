@@ -1,0 +1,120 @@
+@page "/admin/repositories"
+@using Hanys.Application.Features.GitHubSync
+@using Hanys.Domain.Entities
+@using Hanys.Web.Components.Admin
+@inherits AdminComponentBase
+@inject TimeProvider Time
+
+<PageTitle>Repositories — Admin — Hanys</PageTitle>
+
+<AdminNav Title="Repositories" />
+
+@if (UnexpectedError is not null)
+{
+    <p class="form-error" role="alert">@UnexpectedError</p>
+}
+
+<div class="admin-toolbar">
+    <span class="admin-hint">Synced from GitHub and shown on <NavLink href="/projects">Projects</NavLink>. Write your own description to replace GitHub's; syncing never overwrites it. Leave it empty to use GitHub's again.</span>
+    <SyncNowButton Requested="ReloadAsync" />
+</div>
+
+@if (_repositories is null)
+{
+    <p class="admin-hint">Loading...</p>
+}
+else if (_repositories.Count == 0)
+{
+    <section class="content-card admin-card"><p class="admin-hint">No repositories synced yet. Run a sync, or check GitHub settings on the dashboard.</p></section>
+}
+else
+{
+    <div class="admin-repo-list">
+        @foreach (var repository in _repositories)
+        {
+            var draft = _drafts[repository.GitHubId];
+            <section class="content-card admin-card" aria-label="@repository.FullName">
+                <div class="admin-card-head">
+                    <div>
+                        <h2><a href="@repository.HtmlUrl" target="_blank" rel="noopener noreferrer">@repository.FullName <span aria-hidden="true">↗</span></a></h2>
+                        <small class="admin-hint">
+                            @(repository.PinnedPosition is { } pin ? $"Pinned #{pin} · " : "")@(repository.IsArchived ? "Archived · " : "")@(repository.CustomDescription is null ? "Showing GitHub's description" : $"Custom description, edited {AdminFormat.When(repository.CustomDescriptionUpdatedAtUtc, Time.GetUtcNow())}")
+                        </small>
+                    </div>
+                    @if (repository.CustomDescription is not null)
+                    {
+                        <StatusPill Text="Custom" />
+                    }
+                </div>
+                <p class="admin-github-description"><span>GitHub:</span> @(repository.GitHubDescription ?? "(no description)")</p>
+                <label class="admin-field">
+                    <span>Description shown on the site</span>
+                    <textarea rows="2" maxlength="@SourceRepository.DescriptionMaxLength" @bind="draft.Text" @bind:event="oninput" placeholder="@(repository.GitHubDescription ?? "Write a description")"></textarea>
+                </label>
+                @if (draft.Error is not null)
+                {
+                    <p class="form-error" role="alert">@draft.Error</p>
+                }
+                @if (draft.Saved)
+                {
+                    <p class="admin-hint" role="status">Saved. The Projects page shows it now.</p>
+                }
+                <div class="admin-actions">
+                    <button type="button" class="button button-primary" disabled="@(draft.Saving || !draft.IsChanged(repository))" @onclick="() => SaveAsync(repository, draft.Text)">Save</button>
+                    @if (repository.CustomDescription is not null)
+                    {
+                        <button type="button" class="button button-secondary" disabled="@draft.Saving" @onclick="() => SaveAsync(repository, null)">Use GitHub's description</button>
+                    }
+                </div>
+            </section>
+        }
+    </div>
+}
+
+@code {
+    private IReadOnlyList<AdminRepositoryView>? _repositories;
+    private Dictionary<long, Draft> _drafts = [];
+
+    protected override Task OnInitializedAsync() => TryAsync(LoadAsync);
+
+    private Task ReloadAsync() => TryAsync(LoadAsync);
+
+    private async Task LoadAsync()
+    {
+        _repositories = await InScopeAsync(services => services.GetRequiredService<RepositoryAdministration>().ListAsync());
+        _drafts = _repositories.ToDictionary(repository => repository.GitHubId, repository => new Draft { Text = repository.CustomDescription });
+    }
+
+    private async Task SaveAsync(AdminRepositoryView repository, string? text)
+    {
+        var draft = _drafts[repository.GitHubId];
+        draft.Saving = true;
+        draft.Error = null;
+        draft.Saved = false;
+        await TryAsync(async () =>
+        {
+            var result = await InScopeAsync(services =>
+                services.GetRequiredService<RepositoryAdministration>().SetDescriptionAsync(repository.GitHubId, text));
+            if (!result.IsSuccess)
+            {
+                draft.Error = result.Error.Fields?.Values.SelectMany(messages => messages).FirstOrDefault() ?? result.Error.Message;
+                return;
+            }
+
+            await LoadAsync();
+            _drafts[repository.GitHubId].Saved = true;
+        });
+        draft.Saving = false;
+    }
+
+    private sealed class Draft
+    {
+        public string? Text { get; set; }
+        public bool Saving { get; set; }
+        public bool Saved { get; set; }
+        public string? Error { get; set; }
+
+        public bool IsChanged(AdminRepositoryView repository) =>
+            (string.IsNullOrWhiteSpace(Text) ? null : Text.Trim()) != repository.CustomDescription;
+    }
+}

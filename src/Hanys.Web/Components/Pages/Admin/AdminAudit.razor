@@ -1,0 +1,35 @@
+@page "/admin/audit"
+@using Hanys.Application.Features.Audit
+@using Hanys.Web.Components.Admin
+@inherits AdminComponentBase
+@inject TimeProvider Time
+
+<PageTitle>Audit log — Hanys</PageTitle>
+
+<AdminNav Title="Audit log" />
+
+@if (UnexpectedError is not null)
+{
+    <p class="form-error" role="alert">@UnexpectedError</p>
+}
+
+<section class="content-card admin-card">
+    <p class="admin-hint">Every sign-in, refused sign-in, sign-out and admin change, newest first (last @Take).</p>
+    @if (_entries is null)
+    {
+        <p class="admin-hint">Loading...</p>
+    }
+    else
+    {
+        <AuditTable Entries="_entries" Now="Time.GetUtcNow()" />
+    }
+</section>
+
+@code {
+    private const int Take = 200;
+
+    private IReadOnlyList<AuditEntryView>? _entries;
+
+    protected override Task OnInitializedAsync() => TryAsync(async () =>
+        _entries = await InScopeAsync(services => services.GetRequiredService<IAuditQueries>().ListRecentAsync(Take)));
+}

@@ -1,0 +1,20 @@
+<HeadContent><meta name="robots" content="noindex, nofollow" /></HeadContent>
+
+<header class="admin-header">
+    <div>
+        <span class="eyebrow">Admin</span>
+        <h1>@Title</h1>
+    </div>
+    <SignOutButton />
+</header>
+
+<nav class="admin-tabs" aria-label="Admin sections">
+    <NavLink class="admin-tab" href="/admin" Match="NavLinkMatch.All">Dashboard</NavLink>
+    <NavLink class="admin-tab" href="/admin/projects">Projects</NavLink>
+    <NavLink class="admin-tab" href="/admin/repositories">Repositories</NavLink>
+    <NavLink class="admin-tab" href="/admin/audit">Audit log</NavLink>
+</nav>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+}

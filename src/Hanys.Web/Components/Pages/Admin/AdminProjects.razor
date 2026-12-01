@@ -1,0 +1,219 @@
+@page "/admin/projects"
+@using Hanys.Application.Common
+@using Hanys.Application.Features.Projects
+@using Hanys.Contracts.Requests
+@using Hanys.Domain.Entities
+@using Hanys.Web.Components.Admin
+@inherits AdminComponentBase
+@inject TimeProvider Time
+
+<PageTitle>Projects — Admin — Hanys</PageTitle>
+
+<AdminNav Title="Projects" />
+
+@if (UnexpectedError is not null)
+{
+    <p class="form-error" role="alert">@UnexpectedError</p>
+}
+
+<div class="admin-toolbar">
+    <span class="admin-hint">Curated portfolio projects, served by <code>/api/v1/projects</code>. Lower display order comes first.</span>
+    @if (_form is null)
+    {
+        <button type="button" class="button button-primary" @onclick="StartCreate">New project</button>
+    }
+</div>
+
+@if (_form is not null)
+{
+    <section class="content-card admin-card" aria-labelledby="project-form">
+        <h2 id="project-form">@(_editingId is null ? "New project" : $"Edit {_form.Name}")</h2>
+        <EditForm Model="_form" OnSubmit="SaveAsync" FormName="admin-project" class="admin-form">
+            <label class="admin-field">
+                <span>Name</span>
+                <InputText @bind-Value="_form.Name" maxlength="@Project.NameMaxLength" />
+                <FieldError Errors="_errors" Field="name" />
+            </label>
+            <label class="admin-field">
+                <span>Slug <small>(lowercase letters, digits and hyphens; used in URLs)</small></span>
+                <InputText @bind-Value="_form.Slug" />
+                <FieldError Errors="_errors" Field="slug" />
+            </label>
+            <label class="admin-field">
+                <span>Summary</span>
+                <InputTextArea @bind-Value="_form.Summary" rows="4" maxlength="@Project.SummaryMaxLength" />
+                <FieldError Errors="_errors" Field="summary" />
+            </label>
+            <label class="admin-field">
+                <span>Repository URL <small>(optional)</small></span>
+                <InputText @bind-Value="_form.RepositoryUrl" type="url" placeholder="https://github.com/..." />
+                <FieldError Errors="_errors" Field="repositoryUrl" />
+            </label>
+            <label class="admin-field admin-field-short">
+                <span>Display order</span>
+                <InputNumber @bind-Value="_form.DisplayOrder" min="0" />
+                <FieldError Errors="_errors" Field="displayOrder" />
+            </label>
+            @if (_formError is not null)
+            {
+                <p class="form-error" role="alert">@_formError</p>
+            }
+            <div class="admin-actions">
+                <button type="submit" class="button button-primary" disabled="@_saving">@(_saving ? "Saving..." : "Save")</button>
+                <button type="button" class="button button-secondary" @onclick="CloseForm">Cancel</button>
+            </div>
+        </EditForm>
+    </section>
+}
+
+<section class="content-card admin-card">
+    @if (_projects is null)
+    {
+        <p class="admin-hint">Loading...</p>
+    }
+    else if (_projects.Count == 0)
+    {
+        <p class="admin-hint">No projects yet.</p>
+    }
+    else
+    {
+        <div class="table-scroll">
+            <table class="admin-table">
+                <thead>
+                    <tr><th scope="col">Order</th><th scope="col">Name</th><th scope="col">Slug</th><th scope="col">Updated</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var project in _projects)
+                    {
+                        <tr>
+                            <td>@project.DisplayOrder</td>
+                            <td><strong>@project.Name</strong><small class="admin-details">@project.Summary</small></td>
+                            <td><code>@project.Slug</code></td>
+                            <td class="nowrap">@AdminFormat.When(project.UpdatedAtUtc, Time.GetUtcNow())</td>
+                            <td class="admin-row-actions">
+                                @if (_confirmDeleteId == project.Id)
+                                {
+                                    <button type="button" class="button button-danger" @onclick="() => DeleteAsync(project.Id)">Delete @project.Name</button>
+                                    <button type="button" class="button button-secondary" @onclick="() => _confirmDeleteId = null">Keep</button>
+                                }
+                                else
+                                {
+                                    <button type="button" class="button button-secondary" @onclick="() => StartEdit(project)">Edit</button>
+                                    <button type="button" class="button button-secondary" @onclick="() => _confirmDeleteId = project.Id">Delete</button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>
+
+@code {
+    private IReadOnlyList<Hanys.Contracts.Responses.ProjectResponse>? _projects;
+    private ProjectForm? _form;
+    private Guid? _editingId;
+    private Guid? _confirmDeleteId;
+    private IReadOnlyDictionary<string, string[]>? _errors;
+    private string? _formError;
+    private bool _saving;
+
+    protected override Task OnInitializedAsync() => TryAsync(LoadAsync);
+
+    private async Task LoadAsync() =>
+        _projects = await InScopeAsync(services => services.GetRequiredService<IProjectService>().ListAsync());
+
+    private void StartCreate()
+    {
+        _editingId = null;
+        _form = new ProjectForm { DisplayOrder = (_projects?.Count > 0 ? _projects.Max(project => project.DisplayOrder) : 0) + 1 };
+        ClearErrors();
+    }
+
+    private void StartEdit(Hanys.Contracts.Responses.ProjectResponse project)
+    {
+        _editingId = project.Id;
+        _form = new ProjectForm
+        {
+            Name = project.Name,
+            Slug = project.Slug,
+            Summary = project.Summary,
+            RepositoryUrl = project.RepositoryUrl,
+            DisplayOrder = project.DisplayOrder
+        };
+        ClearErrors();
+    }
+
+    private void CloseForm()
+    {
+        _form = null;
+        _editingId = null;
+        ClearErrors();
+    }
+
+    private void ClearErrors()
+    {
+        _errors = null;
+        _formError = null;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_form is null)
+        {
+            return;
+        }
+
+        _saving = true;
+        ClearErrors();
+        var form = _form;
+        var id = _editingId;
+        await TryAsync(async () =>
+        {
+            Result result = await InScopeAsync(async services =>
+            {
+                var projects = services.GetRequiredService<IProjectService>();
+                return id is { } existing
+                    ? (Result)await projects.UpdateAsync(existing, new UpdateProjectRequest(form.Name, form.Slug, form.Summary, form.RepositoryUrl, form.DisplayOrder))
+                    : await projects.CreateAsync(new CreateProjectRequest(form.Name, form.Slug, form.Summary, form.RepositoryUrl, form.DisplayOrder));
+            });
+
+            if (result.IsSuccess)
+            {
+                CloseForm();
+                await LoadAsync();
+            }
+            else
+            {
+                _errors = result.Error.Fields;
+                _formError = result.Error.Fields is null ? result.Error.Message : null;
+            }
+        });
+        _saving = false;
+    }
+
+    private async Task DeleteAsync(Guid id)
+    {
+        _confirmDeleteId = null;
+        await TryAsync(async () =>
+        {
+            await InScopeAsync(services => services.GetRequiredService<IProjectService>().DeleteAsync(id));
+            if (_editingId == id)
+            {
+                CloseForm();
+            }
+
+            await LoadAsync();
+        });
+    }
+
+    private sealed class ProjectForm
+    {
+        public string? Name { get; set; }
+        public string? Slug { get; set; }
+        public string? Summary { get; set; }
+        public string? RepositoryUrl { get; set; }
+        public int DisplayOrder { get; set; }
+    }
+}
