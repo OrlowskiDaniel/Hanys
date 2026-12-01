@@ -31,6 +31,8 @@ internal sealed partial class GitHubService(
 
     private string Username => options.Value.Username!;
 
+    public bool IsConfigured => options.Value.IsConfigured;
+
     public GitHubRateLimit? CurrentRateLimit => rateLimiter.Get(GitHubClient.RestResource);
 
     public Task<Result<IReadOnlyList<GitHubRepository>>> GetPublicRepositoriesAsync(CancellationToken cancellationToken = default) =>
@@ -209,6 +211,7 @@ internal sealed partial class GitHubService(
     }
 
     private static GitHubRepository ToRepository(GitHubRepositoryDto dto) => new(
+        Id: dto.Id,
         Name: dto.Name,
         FullName: dto.FullName,
         Description: string.IsNullOrWhiteSpace(dto.Description) ? null : dto.Description.Trim(),

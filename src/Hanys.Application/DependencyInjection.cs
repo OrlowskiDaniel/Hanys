@@ -1,3 +1,4 @@
+using Hanys.Application.Features.GitHubSync;
 using Hanys.Application.Features.Metrics;
 using Hanys.Application.Features.Monitoring;
 using Hanys.Application.Features.Projects;
@@ -30,6 +31,10 @@ public static class DependencyInjection
         services.AddScoped<ServiceHealthChecker>();
         services.AddScoped<ServiceDefinitionSync>();
         services.AddSingleton<TopologyState>();
+
+        services.AddSingleton<GitHubSyncState>();
+        services.AddScoped<GitHubSynchronizer>();
+        services.AddScoped<IRepositoryQueries, RepositoryQueries>();
 
         return services;
     }

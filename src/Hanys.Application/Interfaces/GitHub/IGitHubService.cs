@@ -39,11 +39,17 @@ public interface IGitHubService
     /// returns <see cref="GitHubErrors.StatisticsPending"/>; ask again a few seconds later.</remarks>
     Task<Result<IReadOnlyList<GitHubWeeklyCommits>>> GetCommitActivityAsync(string repository, CancellationToken cancellationToken = default);
 
+    /// <summary>False while <c>GitHub:Username</c> is empty; every call then returns
+    /// <see cref="GitHubErrors.NotConfigured"/>.</summary>
+    bool IsConfigured { get; }
+
     /// <summary>The most recent REST (core) rate limit GitHub reported, or null before the first call.</summary>
     GitHubRateLimit? CurrentRateLimit { get; }
 }
 
+/// <param name="Id">GitHub's numeric id: stable across renames, unlike the name.</param>
 public sealed record GitHubRepository(
+    long Id,
     string Name,
     string FullName,
     string? Description,

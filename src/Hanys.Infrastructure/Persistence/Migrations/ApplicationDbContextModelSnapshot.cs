@@ -77,6 +77,68 @@ namespace Hanys.Infrastructure.Persistence.Migrations
                     b.ToTable("projects", (string)null);
                 });
 
+            modelBuilder.Entity("Hanys.Domain.Entities.RepositorySyncRun", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("Added")
+                        .HasColumnType("integer")
+                        .HasColumnName("added");
+
+                    b.Property<int>("DetailsRefreshed")
+                        .HasColumnType("integer")
+                        .HasColumnName("details_refreshed");
+
+                    b.Property<string>("ErrorCode")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("error_code");
+
+                    b.Property<DateTimeOffset>("FinishedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("finished_at_utc");
+
+                    b.Property<string>("Outcome")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("outcome");
+
+                    b.Property<int?>("RateLimitRemaining")
+                        .HasColumnType("integer")
+                        .HasColumnName("rate_limit_remaining");
+
+                    b.Property<int>("Removed")
+                        .HasColumnType("integer")
+                        .HasColumnName("removed");
+
+                    b.Property<DateTimeOffset>("StartedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("started_at_utc");
+
+                    b.Property<int>("Unchanged")
+                        .HasColumnType("integer")
+                        .HasColumnName("unchanged");
+
+                    b.Property<int>("Updated")
+                        .HasColumnType("integer")
+                        .HasColumnName("updated");
+
+                    b.HasKey("Id")
+                        .HasName("pk_repository_sync_runs");
+
+                    b.HasIndex("StartedAtUtc")
+                        .IsDescending()
+                        .HasDatabaseName("ix_repository_sync_runs_started_at_utc");
+
+                    b.ToTable("repository_sync_runs", (string)null);
+                });
+
             modelBuilder.Entity("Hanys.Domain.Entities.ServerMetric", b =>
                 {
                     b.Property<long>("Id")
@@ -254,6 +316,141 @@ namespace Hanys.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ix_service_status_changes_service_node_id_changed_at_utc");
 
                     b.ToTable("service_status_changes", (string)null);
+                });
+
+            modelBuilder.Entity("Hanys.Domain.Entities.SourceRepository", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedOnGitHubAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_on_github_at_utc");
+
+                    b.Property<string>("DefaultBranch")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("default_branch");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("description");
+
+                    b.Property<DateTimeOffset?>("DetailsPushedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("details_pushed_at_utc");
+
+                    b.Property<DateTimeOffset?>("DetailsSyncedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("details_synced_at_utc");
+
+                    b.Property<DateTimeOffset>("FirstSyncedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("first_synced_at_utc");
+
+                    b.Property<int>("Forks")
+                        .HasColumnType("integer")
+                        .HasColumnName("forks");
+
+                    b.Property<string>("FullName")
+                        .IsRequired()
+                        .HasMaxLength(140)
+                        .HasColumnType("character varying(140)")
+                        .HasColumnName("full_name");
+
+                    b.Property<long>("GitHubId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("github_id");
+
+                    b.Property<string>("Homepage")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("homepage");
+
+                    b.Property<string>("HtmlUrl")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("html_url");
+
+                    b.Property<bool>("IsArchived")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_archived");
+
+                    b.Property<bool>("IsFork")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_fork");
+
+                    b.Property<DateTimeOffset>("LastSyncedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_synced_at_utc");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name");
+
+                    b.Property<int>("OpenIssues")
+                        .HasColumnType("integer")
+                        .HasColumnName("open_issues");
+
+                    b.Property<int?>("PinnedPosition")
+                        .HasColumnType("integer")
+                        .HasColumnName("pinned_position");
+
+                    b.Property<string>("PrimaryLanguage")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("primary_language");
+
+                    b.Property<DateTimeOffset?>("PushedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("pushed_at_utc");
+
+                    b.Property<DateTimeOffset?>("RemovedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("removed_at_utc");
+
+                    b.Property<int>("SizeKilobytes")
+                        .HasColumnType("integer")
+                        .HasColumnName("size_kilobytes");
+
+                    b.Property<int>("Stars")
+                        .HasColumnType("integer")
+                        .HasColumnName("stars");
+
+                    b.Property<string>("_commitActivity")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("commit_activity");
+
+                    b.Property<string>("_languages")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("languages");
+
+                    b.Property<string>("_recentCommits")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("recent_commits");
+
+                    b.PrimitiveCollection<List<string>>("_topics")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("topics");
+
+                    b.HasKey("Id")
+                        .HasName("pk_source_repositories");
+
+                    b.HasIndex("GitHubId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_source_repositories_github_id");
+
+                    b.ToTable("source_repositories", (string)null);
                 });
 
             modelBuilder.Entity("Hanys.Domain.Entities.ServerMetric", b =>

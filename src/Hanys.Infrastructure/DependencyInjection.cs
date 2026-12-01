@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using Hanys.Application.Features.GitHubSync;
 using Hanys.Application.Features.Metrics;
 using Hanys.Application.Features.Monitoring;
 using Hanys.Application.Features.ServiceHealth;
@@ -13,6 +14,7 @@ using Hanys.Infrastructure.Monitoring.Prometheus;
 using Hanys.Infrastructure.Monitoring.ServiceChecks;
 using Hanys.Infrastructure.Persistence;
 using Hanys.Infrastructure.Persistence.Repositories;
+using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Http;
@@ -60,6 +62,8 @@ public static class DependencyInjection
         services.AddScoped<IServiceNodeRepository, ServiceNodeRepository>();
         services.AddScoped<IServerMetricRepository, ServerMetricRepository>();
         services.AddScoped<IServiceStatusChangeRepository, ServiceStatusChangeRepository>();
+        services.AddScoped<ISourceRepositoryRepository, SourceRepositoryRepository>();
+        services.AddScoped<IRepositorySyncRunRepository, RepositorySyncRunRepository>();
     }
 
     private static void AddMonitoring(this IServiceCollection services)
@@ -179,6 +183,27 @@ public static class DependencyInjection
             });
 
         services.AddScoped<IGitHubService, GitHubService>();
+
+        services.AddOptions<GitHubSyncOptions>()
+            .BindConfiguration(GitHubSyncOptions.SectionName)
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<GitHubSyncOptions>, OptionsValidator<GitHubSyncOptions>>(
+            _ => new OptionsValidator<GitHubSyncOptions>(options => options.Validate()));
+
+        // In-process cache for the repository list (no distributed cache: one app instance).
+        // Entries set their own expiry from GitHub:Sync:CacheDuration and are cleared by tag
+        // after every sync.
+        services.AddHybridCache(cache =>
+        {
+            cache.MaximumPayloadBytes = 4 * 1024 * 1024;
+            cache.DefaultEntryOptions = new HybridCacheEntryOptions
+            {
+                Expiration = TimeSpan.FromMinutes(5),
+                LocalCacheExpiration = TimeSpan.FromMinutes(5)
+            };
+        });
+
+        services.AddHostedService<GitHubSyncBackgroundService>();
     }
 
     private static void AddBackgroundJobs(this IServiceCollection services)

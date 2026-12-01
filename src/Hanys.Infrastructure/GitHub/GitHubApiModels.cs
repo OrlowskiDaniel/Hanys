@@ -6,6 +6,7 @@ namespace Hanys.Infrastructure.GitHub;
 // Hanys sends. Only the fields Hanys reads are modelled.
 
 internal sealed record GitHubRepositoryDto(
+    long Id,
     string Name,
     string FullName,
     string? Description,

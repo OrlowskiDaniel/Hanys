@@ -18,7 +18,7 @@ public sealed class GitHubServiceTests
 
     private static string Repo(string name, bool isPrivate = false, string? language = "C#", string? description = "A project.") => $$"""
         {
-          "name": "{{name}}", "full_name": "octo-dev/{{name}}",
+          "id": {{(uint)name.GetHashCode() + 1L}}, "name": "{{name}}", "full_name": "octo-dev/{{name}}",
           "description": {{(description is null ? "null" : $"\"{description}\"")}},
           "html_url": "https://github.com/octo-dev/{{name}}", "homepage": "",
           "language": {{(language is null ? "null" : $"\"{language}\"")}},
@@ -127,6 +127,7 @@ public sealed class GitHubServiceTests
         Assert.Equal(2, repositories.Count);
         var hanys = repositories[0];
         Assert.Equal("hanys", hanys.Name);
+        Assert.True(hanys.Id > 0);
         Assert.Equal("octo-dev/hanys", hanys.FullName);
         Assert.Equal("A project.", hanys.Description);
         Assert.Equal("C#", hanys.PrimaryLanguage);
