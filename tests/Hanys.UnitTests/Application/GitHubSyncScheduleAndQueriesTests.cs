@@ -103,6 +103,17 @@ public sealed class RepositoryQueriesTests
     }
 
     [Fact]
+    public async Task The_profile_readme_repository_is_not_listed()
+    {
+        Add("hanys", Now);
+        Add("octo-dev", Now); // octo-dev/octo-dev
+
+        var repositories = await CreateQueries().GetRepositoriesAsync();
+
+        Assert.Equal(["hanys"], repositories.Select(repository => repository.Name));
+    }
+
+    [Fact]
     public async Task The_list_is_cached_until_a_sync_clears_it()
     {
         Add("hanys", Now);

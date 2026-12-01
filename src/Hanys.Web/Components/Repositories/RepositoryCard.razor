@@ -1,0 +1,131 @@
+@inject TimeProvider Time
+
+@{
+    var now = Time.GetUtcNow();
+    var languages = Repository.Languages.Count > 0
+        ? Repository.Languages
+        : Repository.PrimaryLanguage is { } primary ? [new RepositoryLanguageResponse(primary, 100)] : [];
+    var latest = Repository.RecentCommits.FirstOrDefault();
+}
+
+<article class="repo-card @(Repository.PinnedPosition is not null ? "is-pinned" : null)">
+    <header class="repo-head">
+        <h3 class="repo-name">
+            <a href="@Repository.Url" target="_blank" rel="noopener noreferrer">
+                @Repository.Name<span class="visually-hidden"> (opens GitHub in a new tab)</span>
+            </a>
+        </h3>
+        <span class="repo-badges">
+            @if (Repository.PinnedPosition is not null)
+            {
+                <span class="repo-badge is-pinned">Pinned</span>
+            }
+            @if (Repository.IsFork)
+            {
+                <span class="repo-badge">Fork</span>
+            }
+            @if (Repository.IsArchived)
+            {
+                <span class="repo-badge is-archived">Archived</span>
+            }
+        </span>
+    </header>
+
+    @if (Repository.Description is { } description)
+    {
+        <p class="repo-description">@description</p>
+    }
+    else
+    {
+        <p class="repo-description is-empty">No description on GitHub yet.</p>
+    }
+
+    @if (languages.Count > 0)
+    {
+        <div class="repo-languages">
+            <span class="repo-language-bar" aria-hidden="true">
+                @foreach (var language in languages)
+                {
+                    <i style="width: @Width(language.Percentage); background: @RepositoryFormat.LanguageColor(language.Name)"></i>
+                }
+            </span>
+            <ul class="tag-list repo-language-tags" aria-label="Languages">
+                @foreach (var language in languages.Take(RepositoryFormat.MaxLanguageTags))
+                {
+                    <li>
+                        <i style="background: @RepositoryFormat.LanguageColor(language.Name)" aria-hidden="true"></i>
+                        @language.Name
+                        @if (languages.Count > 1)
+                        {
+                            <small>@RepositoryFormat.Percent(language.Percentage)</small>
+                        }
+                    </li>
+                }
+                @if (languages.Count > RepositoryFormat.MaxLanguageTags)
+                {
+                    var rest = languages.Skip(RepositoryFormat.MaxLanguageTags).Select(language => language.Name);
+                    <li class="is-more" title="@string.Join(", ", rest)">+@(languages.Count - RepositoryFormat.MaxLanguageTags) more</li>
+                }
+            </ul>
+        </div>
+    }
+
+    @if (Repository.Topics.Count > 0)
+    {
+        <ul class="repo-topics" aria-label="Topics">
+            @foreach (var topic in Repository.Topics.Take(6))
+            {
+                <li>#@topic</li>
+            }
+        </ul>
+    }
+
+    <CommitSparkline Activity="@Repository.CommitActivity" />
+
+    @if (latest is not null)
+    {
+        <p class="repo-latest">
+            <span class="repo-latest-label">Latest commit</span>
+            <a href="@latest.Url" target="_blank" rel="noopener noreferrer" title="@latest.Message">@latest.Message</a>
+            <time datetime="@latest.CommittedAtUtc.ToString("O")" title="@RepositoryFormat.Date(latest.CommittedAtUtc)">
+                @RepositoryFormat.Ago(latest.CommittedAtUtc, now)
+            </time>
+        </p>
+    }
+
+    <footer class="repo-foot">
+        <span class="repo-stats">
+            @* Zero stars and forks on every card is noise, so they only appear once there are some. *@
+            @if (Repository.Stars > 0)
+            {
+                <span class="repo-stars" title="Stars"><span aria-hidden="true">★</span> @RepositoryFormat.Count(Repository.Stars)<span class="visually-hidden"> stars</span></span>
+            }
+            @if (Repository.Forks > 0)
+            {
+                <span class="repo-forks" title="Forks"><span aria-hidden="true">⑂</span> @RepositoryFormat.Count(Repository.Forks)<span class="visually-hidden"> forks</span></span>
+            }
+            @if (Repository.PushedAtUtc is { } pushed)
+            {
+                @* A push to any branch, so it can be newer than the latest commit on the default branch. *@
+                <span title="Last push to any branch">Last push <time datetime="@pushed.ToString("O")" title="@RepositoryFormat.Date(pushed)">@RepositoryFormat.Ago(pushed, now)</time></span>
+            }
+        </span>
+        <span class="repo-links">
+            @if (Repository.Homepage is { } homepage)
+            {
+                <a class="feature-link" href="@homepage" target="_blank" rel="noopener noreferrer">Live site <span aria-hidden="true">↗</span></a>
+            }
+            <a class="feature-link" href="@Repository.Url" target="_blank" rel="noopener noreferrer">
+                Repository <span aria-hidden="true">↗</span><span class="visually-hidden"> for @Repository.Name</span>
+            </a>
+        </span>
+    </footer>
+</article>
+
+@code {
+    [Parameter, EditorRequired]
+    public RepositoryResponse Repository { get; set; } = null!;
+
+    private static string Width(double percent) =>
+        Math.Clamp(percent, 0, 100).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "%";
+}
