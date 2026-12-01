@@ -1,0 +1,81 @@
+# Example requests for the public Hanys API (/api/v1).
+# Run them from Visual Studio, Rider or VS Code (REST Client extension) while the app is running.
+# Change @host to try a deployed site. Full reference: {{host}}/api/docs
+
+@host = http://localhost:5216
+@service = prometheus
+
+### Overall status: monitoring, services and GitHub sync, built from memory
+GET {{host}}/api/v1/status
+Accept: application/json
+
+### Current host and container metrics (sanitized)
+GET {{host}}/api/v1/metrics
+Accept: application/json
+
+### Every public service, with counts and an overall status
+GET {{host}}/api/v1/services
+Accept: application/json
+
+### One service
+GET {{host}}/api/v1/services/{{service}}
+Accept: application/json
+
+### A service's status history, last 24 hours (the default window)
+GET {{host}}/api/v1/services/{{service}}/history
+Accept: application/json
+
+### A service's status history over an explicit window (at most 30 days)
+GET {{host}}/api/v1/services/{{service}}/history?from=2026-11-24T00:00:00Z&to=2026-12-01T00:00:00Z
+Accept: application/json
+
+### Featured projects
+GET {{host}}/api/v1/projects
+Accept: application/json
+
+### One project by slug (404 project.not_found when it doesn't exist)
+GET {{host}}/api/v1/projects/hanys
+Accept: application/json
+
+### Public GitHub repositories, pinned first
+GET {{host}}/api/v1/repositories
+Accept: application/json
+
+### Résumé
+GET {{host}}/api/v1/resume
+Accept: application/json
+
+### OpenAPI 3.1 document
+GET {{host}}/api/openapi/v1.json
+
+
+### ---- Errors: every one is problem details with a stable "code" ----
+
+### 400 validation_failed: a date that can't be read
+GET {{host}}/api/v1/services/{{service}}/history?from=yesterday
+
+### 400 validation_failed: a window over 30 days
+GET {{host}}/api/v1/services/{{service}}/history?from=2026-01-01&to=2026-12-01
+
+### 400 validation_failed: a parameter the endpoint doesn't take (a typo isn't silently ignored)
+GET {{host}}/api/v1/services/{{service}}/history?form=2026-11-30
+
+### 400 validation_failed: not a valid slug
+GET {{host}}/api/v1/services/Not_A_Slug
+
+### 404 service_node.not_found: unknown or private service
+GET {{host}}/api/v1/services/does-not-exist
+
+### 404 route_not_found
+GET {{host}}/api/v1/nothing-here
+
+### 404 api_version_unsupported (lists supportedVersions)
+GET {{host}}/api/v2/status
+
+### 405 method_not_allowed: the API is read-only
+POST {{host}}/api/v1/status
+Content-Type: application/json
+
+{}
+
+### 429 rate_limited: send any request more than 60 times a minute; the answer has Retry-After

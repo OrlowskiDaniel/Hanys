@@ -505,6 +505,37 @@ The **Topology** page shows what runs where (hosts above the services on them), 
 
 A background service deletes raw metrics older than `MetricRetention:RawRetention`, 30 days by default. It runs at startup and then every `PurgeInterval` (6 hours by default), deleting in batches of `BatchSize` rows so it never holds long locks. A BRIN index on `recorded_at_utc` keeps the age lookup cheap. Set `MetricRetention:Enabled` to `false` to turn the purge off.
 
+### Public API (`/api/v1`)
+
+A read-only REST API. The full guide, with error codes, limits and examples, is in [`docs/api/README.md`](docs/api/README.md).
+
+- **Interactive reference:** `/api/docs` (Scalar).
+- **OpenAPI 3.1:** `/api/openapi/v1.json`, also committed as [`docs/api/openapi-v1.json`](docs/api/openapi-v1.json). A test fails when the API changes and that file doesn't; run the tests with `HANYS_UPDATE_OPENAPI=1` to update it.
+- **On the site:** the **API** page (`/developers`) sends live example requests and shows curl, JavaScript, C# and PowerShell samples.
+- **Example requests:** [`src/Hanys.Web/Hanys.Web.http`](src/Hanys.Web/Hanys.Web.http) covers every endpoint and every error. It runs in Visual Studio, Rider or VS Code (REST Client).
+
+| Endpoint | Returns |
+|---|---|
+| `GET /api/v1/status` | Overall status plus monitoring, services and GitHub sync summaries. Built from memory, so it's cheap to poll. |
+| `GET /api/v1/metrics` | Current host and container metrics, sanitized like the live dashboard. |
+| `GET /api/v1/services`, `/services/{slug}`, `/services/{slug}/history?from=&to=` | Public nodes only. History covers 24 hours by default, 30 days at most. |
+| `GET /api/v1/projects`, `/projects/{slug}`, `/repositories` | Featured projects and the synced GitHub repositories. |
+| `GET /api/v1/resume` | The résumé from `src/Hanys.Web/resume.json`, re-read when the file changes. Returns 404 when `Name` is empty. |
+
+**Contract:**
+- **Success:** `{ "data": …, "meta": { "apiVersion", "generatedAtUtc", "count" } }`. `count` is only on lists.
+- **Failure:** RFC 9457 problem details (`application/problem+json`) with a stable `code` (for example `project.not_found`, `validation_failed` or `route_not_found`) and a `traceId`. Validation errors list `errors` by field. Unknown routes, unknown versions (`api_version_unsupported`), wrong methods (405) and unhandled exceptions get the same shape. Paths outside `/api` keep the HTML not-found page.
+
+**Versioning:** the version is in the URL. Every API response carries an `api-supported-versions` header. A breaking change goes in a new version that is mapped and documented next to `v1`; adding fields isn't breaking.
+
+**Security:**
+- **Rate limit:** each client gets 60 requests a minute (sliding window), counted over everything under `/api`, including unknown paths. Over the limit, the API answers `429` `rate_limited` with `Retry-After`. Tune or turn it off under `Api:RateLimiting`.
+- **Client address:** forwarded headers are ignored unless the request comes from a proxy listed under `ReverseProxy:KnownProxies` or `KnownNetworks`, so the limit can't be dodged with a fake `X-Forwarded-For`. Behind Cloudflare Tunnel, set `ClientIpHeader` to `CF-Connecting-IP` and list cloudflared's address or Docker network. Otherwise every visitor shares one limit.
+- **Read-only:** anything but `GET` under `/api` gets `405` before routing. A test checks that every API route is GET-only.
+- **Parameters:** each endpoint accepts only the query parameters it declares, each once and at most 64 characters. Slugs must be valid slugs. Any violation is a `400` `validation_failed` that lists every problem by field.
+- **No leaks:** there's no `Server` header, and API responses are `no-store` and `nosniff`. Unexpected errors are a generic 500 in every environment. The OpenAPI document names no server URL. A test scans the responses for addresses, ports, image tags and exception text.
+- **Usage log:** one line per request, `API GET /api/v1/services/{slug} answered 200 in 4.2 ms for 203.0.113.0`. It logs the route template rather than the filled-in path, never the query string, and only the client's /24 (IPv4) or /48 (IPv6) network.
+
 ### Tests
 
 `tests/Hanys.IntegrationTests` starts a throwaway `postgres:17-alpine` container with Testcontainers, so Docker must be running. The tests apply the migrations and check relationships, constraints and the readiness endpoint.

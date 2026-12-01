@@ -2,15 +2,23 @@ using Hanys.Application;
 using Hanys.Infrastructure;
 using Hanys.Infrastructure.Persistence;
 using Hanys.Web;
+using Hanys.Web.Api;
 using Hanys.Web.Components;
 using Hanys.Contracts.Realtime;
 using Hanys.Web.Health;
 using Hanys.Web.Realtime;
+using Hanys.Web.Security;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using System.Text.Json;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// The résumé served by /api/v1/resume. Optional: without it the endpoint answers 404.
+builder.Configuration.AddJsonFile("resume.json", optional: true, reloadOnChange: true);
+
+// Don't announce the server software.
+builder.WebHost.ConfigureKestrel(kestrel => kestrel.AddServerHeader = false);
 
 builder.Logging.ClearProviders();
 builder.Logging.AddJsonConsole(options =>
@@ -43,11 +51,8 @@ builder.Services.AddSingleton<ITopologyUpdates>(services => services.GetRequired
 builder.Services.AddHostedService<TopologyBroadcaster>();
 builder.Services.AddHostedService<MonitoringBroadcaster>();
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
-builder.Services.AddProblemDetails(options =>
-{
-    options.CustomizeProblemDetails = context =>
-        context.ProblemDetails.Extensions["traceId"] = context.HttpContext.TraceIdentifier;
-});
+builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = ApiProblems.Customize);
+builder.Services.AddHanysApi();
 builder.Services.AddHealthChecks()
     .AddCheck("self", () => HealthCheckResult.Healthy(), tags: ["live", "ready"])
     .AddDbContextCheck<ApplicationDbContext>("database", tags: ["ready"])
@@ -56,6 +61,9 @@ builder.Services.AddHealthChecks()
 
 var app = builder.Build();
 
+// First, so rate limiting and logs see the real client address (from trusted proxies only).
+app.UseTrustedForwardedHeaders();
+
 app.UseExceptionHandler();
 if (!app.Environment.IsDevelopment())
 {
@@ -63,6 +71,8 @@ if (!app.Environment.IsDevelopment())
 }
 
 app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
+// Inside the HTML status pages: for /api it writes problem details first, so they're skipped.
+app.UseHanysApi();
 app.UseHttpsRedirection();
 app.UseAntiforgery();
 
@@ -70,6 +80,7 @@ app.MapHealthChecks("/health/live", CreateHealthCheckOptions("live"));
 app.MapHealthChecks("/health/ready", CreateHealthCheckOptions("ready"));
 
 app.MapHub<MonitoringHub>(MonitoringHubContract.Path);
+app.MapHanysApi();
 
 app.MapStaticAssets();
 app.MapRazorComponents<App>()
