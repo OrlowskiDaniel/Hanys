@@ -11,6 +11,7 @@ public interface IRepositoryQueries
 {
     /// <summary>
     /// Synchronized public repositories: pinned first in pinned order, then most recently pushed.
+    /// The profile README repository is left out.
     /// Served from cache; the database is read at most once per sync or cache period.
     /// </summary>
     Task<IReadOnlyList<RepositoryResponse>> GetRepositoriesAsync(CancellationToken cancellationToken = default);
@@ -41,6 +42,7 @@ internal sealed class RepositoryQueries(
         return await cache.GetOrCreateAsync(
             RepositoriesCacheKey,
             async token => (await repositories.ListActiveAsync(token))
+                .Where(repository => !IsProfileReadme(repository))
                 .OrderBy(repository => repository.PinnedPosition ?? int.MaxValue)
                 .ThenByDescending(repository => repository.PushedAtUtc)
                 .ThenBy(repository => repository.Name, StringComparer.OrdinalIgnoreCase)
@@ -81,6 +83,13 @@ internal sealed class RepositoryQueries(
             snapshot.ConsecutiveFailures,
             count);
     }
+
+    /// <summary>
+    /// GitHub shows the README of a repository named after the account (<c>octo/octo</c>) on the
+    /// profile page. It's profile text, not a project, so it isn't listed.
+    /// </summary>
+    internal static bool IsProfileReadme(SourceRepository repository) =>
+        repository.FullName.Split('/') is [var owner, var name] && string.Equals(owner, name, StringComparison.OrdinalIgnoreCase);
 
     private static RepositoryResponse ToResponse(SourceRepository repository) => new(
         repository.Name,
