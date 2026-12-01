@@ -2,6 +2,8 @@ using Hanys.Application.Common;
 using Hanys.Application.Features.Audit;
 using Hanys.Application.Features.GitHubSync;
 using Hanys.Application.Features.Maintenance;
+using Hanys.Application.Features.Management;
+using Hanys.Application.Interfaces.Management;
 using Hanys.Application.Features.Projects;
 using Hanys.Contracts.Requests;
 using Hanys.Domain.Common;
@@ -247,5 +249,66 @@ public sealed class AdminServiceTests
         await service.CreateAsync(new CreateProjectRequest("", "Not A Slug", null, null, 0));
 
         Assert.Empty(_audit.Items);
+    }
+}
+
+public sealed class ContainerManagementTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 12, 2, 9, 0, 0, TimeSpan.Zero);
+
+    private readonly InMemoryAuditLogRepository _audit = new();
+    private readonly FakeUnitOfWork _unitOfWork = new();
+    private readonly ScriptedAgent _agent = new();
+
+    private ContainerManagement Management() =>
+        new(_agent, new AuditTrail(_audit, new FixedActor(), new FakeTimeProvider(Now)), _unitOfWork);
+
+    [Fact]
+    public async Task A_successful_restart_is_audited_with_the_container_and_duration()
+    {
+        _agent.Restart = new ContainerRestart("hanys-prometheus", Now, TimeSpan.FromSeconds(2.5));
+
+        var result = await Management().RestartAsync("hanys-prometheus");
+
+        Assert.True(result.IsSuccess);
+        var entry = Assert.Single(_audit.Items);
+        Assert.Equal((AuditActions.ContainerRestarted, "hanys-prometheus", "Took 2.5 s.", "octo-admin"),
+            (entry.Action, entry.Target!, entry.Details!, entry.ActorName));
+        Assert.Equal(1, _unitOfWork.SaveCount);
+    }
+
+    [Fact]
+    public async Task A_refused_or_failed_restart_is_audited_with_the_reason()
+    {
+        _agent.Restart = AgentErrors.NotAllowed;
+
+        await Management().RestartAsync("hanys-web");
+
+        var entry = Assert.Single(_audit.Items);
+        Assert.Equal((AuditActions.ContainerRestartFailed, "hanys-web", "agent.not_allowed"), (entry.Action, entry.Target!, entry.Details!));
+    }
+
+    [Fact]
+    public async Task Nothing_is_audited_when_no_agent_is_configured()
+    {
+        _agent.Restart = AgentErrors.NotConfigured;
+
+        await Management().RestartAsync("hanys-prometheus");
+
+        Assert.Empty(_audit.Items);
+        Assert.Equal(0, _unitOfWork.SaveCount);
+    }
+
+    private sealed class ScriptedAgent : IInfrastructureAgent
+    {
+        public Result<ContainerRestart> Restart { get; set; } = AgentErrors.NotConfigured;
+
+        public bool IsConfigured => true;
+
+        public Task<Result<IReadOnlyList<ManagedContainer>>> ListContainersAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<IReadOnlyList<ManagedContainer>>.Success([]));
+
+        public Task<Result<ContainerRestart>> RestartContainerAsync(string name, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Restart);
     }
 }

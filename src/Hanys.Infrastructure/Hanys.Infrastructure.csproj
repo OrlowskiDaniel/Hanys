@@ -22,6 +22,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Hanys.IntegrationTests" />
+    <InternalsVisibleTo Include="Hanys.Agent.Tests" />
   </ItemGroup>
 
   <PropertyGroup>

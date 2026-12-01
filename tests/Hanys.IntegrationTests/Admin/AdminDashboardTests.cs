@@ -78,6 +78,7 @@ public sealed class AdminDashboardTests(PostgresFixture postgres) : IAsyncLifeti
     [InlineData("/admin/projects", "New project", "Projects")]
     [InlineData("/admin/repositories", "Sync now", "Repositories")]
     [InlineData("/admin/audit", "Audit log", "auth.signed_in")]
+    [InlineData("/admin/infrastructure", "Infrastructure", "No management agent configured")]
     public async Task Admin_pages_render_for_a_signed_in_admin(string path, params string[] expected)
     {
         using var browser = await SignedInAdminAsync();
@@ -93,6 +94,7 @@ public sealed class AdminDashboardTests(PostgresFixture postgres) : IAsyncLifeti
     [InlineData("/admin/projects")]
     [InlineData("/admin/repositories")]
     [InlineData("/admin/audit")]
+    [InlineData("/admin/infrastructure")]
     public async Task Admin_sections_are_closed_to_anonymous_visitors(string path)
     {
         using var browser = _host.CreateBrowser();

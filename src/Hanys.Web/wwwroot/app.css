@@ -804,6 +804,7 @@ p.topo-muted { display: flex; align-items: center; gap: 8px; margin: 0; }
 .status-neutral { background: var(--blue-soft); color: var(--blue); }
 .form-error { padding: 10px 13px; border: 1px solid var(--line); border-left: 3px solid #c2410c; border-radius: 8px; background: var(--surface-raised); color: var(--ink); font-size: 12px; }
 .field-error { color: #b42318; font-weight: 400; }
+.admin-notice { padding: 10px 13px; border: 1px solid var(--line); border-left: 3px solid var(--accent-strong); border-radius: 8px; background: var(--surface-raised); color: var(--ink); font-size: 12px; }
 .button-danger { background: #b42318; color: #fff; }
 .button-danger:hover { background: #912018; }
 .maintenance-banner { margin: 0 0 4px; padding: 10px 16px; border-radius: 9px; background: var(--orange-soft); color: var(--ink); font-size: 12px; }

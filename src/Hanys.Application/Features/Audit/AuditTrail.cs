@@ -18,6 +18,8 @@ public static class AuditActions
     public const string MaintenanceEnabled = "maintenance.enabled";
     public const string MaintenanceDisabled = "maintenance.disabled";
     public const string GitHubSyncRequested = "github.sync_requested";
+    public const string ContainerRestarted = "infra.container_restarted";
+    public const string ContainerRestartFailed = "infra.container_restart_failed";
 }
 
 /// <summary>

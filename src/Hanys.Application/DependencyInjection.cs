@@ -1,6 +1,7 @@
 using Hanys.Application.Features.Audit;
 using Hanys.Application.Features.GitHubSync;
 using Hanys.Application.Features.Maintenance;
+using Hanys.Application.Features.Management;
 using Hanys.Application.Features.Metrics;
 using Hanys.Application.Features.Monitoring;
 using Hanys.Application.Features.Projects;
@@ -48,6 +49,7 @@ public static class DependencyInjection
         services.AddScoped<GitHubSynchronizer>();
         services.AddScoped<IRepositoryQueries, RepositoryQueries>();
         services.AddScoped<RepositoryAdministration>();
+        services.AddScoped<ContainerManagement>();
 
         services.AddScoped<IPublicStatusQueries, PublicStatusQueries>();
         services.AddSingleton<IResumeQueries, ResumeQueries>();
