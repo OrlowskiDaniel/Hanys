@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Configuration.Json;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Hanys.IntegrationTests.Api;
 
@@ -13,17 +14,33 @@ internal static class ApiFactory
 {
     public static WebApplicationFactory<Program> Create(
         string connectionString = "Host=unused",
-        IDictionary<string, string?>? settings = null) =>
+        IDictionary<string, string?>? settings = null,
+        Action<IServiceCollection>? services = null,
+        string environment = "Testing") =>
         new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
-            builder.UseEnvironment("Testing");
-            builder.UseSetting("ConnectionStrings:Hanys", connectionString);
-            builder.UseSetting("Database:ApplyMigrationsOnStartup", (connectionString != "Host=unused").ToString());
-            builder.UseSetting("Monitoring:Polling:Enabled", "false");
-            builder.UseSetting("Monitoring:ServiceChecks:Enabled", "false");
-            builder.UseSetting("MetricRetention:Enabled", "false");
-            builder.UseSetting("GitHub:Sync:Enabled", "false");
-            builder.UseSetting("Monitoring:Public:Containers:0", "web");
+            builder.UseEnvironment(environment);
+            if (services is not null)
+            {
+                builder.ConfigureServices(services);
+            }
+
+            var values = new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:Hanys"] = connectionString,
+                ["Database:ApplyMigrationsOnStartup"] = (connectionString != "Host=unused").ToString(),
+                ["Database:MaxRetryCount"] = "0",
+                ["Monitoring:Polling:Enabled"] = "false",
+                ["Monitoring:ServiceChecks:Enabled"] = "false",
+                ["MetricRetention:Enabled"] = "false",
+                ["GitHub:Sync:Enabled"] = "false",
+                ["Monitoring:Public:Containers:0"] = "web",
+            };
+            foreach (var (key, value) in settings ?? new Dictionary<string, string?>())
+            {
+                values[key] = value;
+            }
+
             builder.ConfigureAppConfiguration(configuration =>
             {
                 // Tests describe their own résumé. Config lists merge by index, so the real
@@ -33,8 +50,9 @@ internal static class ApiFactory
                     configuration.Sources.Remove(source);
                 }
 
-                // Added last, so it wins over appsettings.json.
-                configuration.AddInMemoryCollection(settings ?? new Dictionary<string, string?>());
+                // Added last, so it wins over appsettings, user secrets and environment
+                // variables: a Development-mode test never reaches a real database.
+                configuration.AddInMemoryCollection(values);
             });
         });
 

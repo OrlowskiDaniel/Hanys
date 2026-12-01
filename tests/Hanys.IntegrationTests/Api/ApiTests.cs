@@ -182,7 +182,7 @@ public sealed class ApiTests : IAsyncLifetime
     [Fact]
     public async Task The_openapi_document_describes_only_the_v1_api()
     {
-        var response = await _client.GetAsync("/openapi/v1.json");
+        var response = await _client.GetAsync("/api/openapi/v1.json");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var document = await JsonAsync(response);

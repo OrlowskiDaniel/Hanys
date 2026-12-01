@@ -18,7 +18,11 @@ public static class ApiErrorCodes
     /// <summary>The path names an API version that doesn't exist; <c>supportedVersions</c> lists the ones that do.</summary>
     public const string UnsupportedApiVersion = "api_version_unsupported";
 
+    /// <summary>The API is read-only; only GET is accepted.</summary>
     public const string MethodNotAllowed = "method_not_allowed";
+
+    /// <summary>Too many requests from this client; retry after the <c>Retry-After</c> header's seconds.</summary>
+    public const string RateLimited = "rate_limited";
 
     public const string InternalError = "internal_error";
 

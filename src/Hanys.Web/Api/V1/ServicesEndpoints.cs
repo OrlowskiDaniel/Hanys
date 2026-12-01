@@ -3,6 +3,7 @@ using Hanys.Application.Features.ServiceNodes;
 using Hanys.Contracts.Api;
 using Hanys.Contracts.Requests;
 using Hanys.Contracts.Responses;
+using Hanys.Web.Api.Security;
 using Microsoft.AspNetCore.Http.HttpResults;
 
 namespace Hanys.Web.Api.V1;
@@ -29,6 +30,7 @@ internal static class ServicesEndpoints
             .WithDescription(
                 "Status transitions in `[from, to)`. `from` and `to` are ISO 8601 date-times (UTC when no offset is given). " +
                 "`from` defaults to 24 hours before `to`, `to` to now; the window is at most 30 days.")
+            .AcceptsQuery("from", "to")
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound);
     }

@@ -507,7 +507,7 @@ A background service deletes raw metrics older than `MetricRetention:RawRetentio
 
 ### Public API (`/api/v1`)
 
-A read-only REST API. The interactive reference is at `/api/docs` and the OpenAPI 3.1 document at `/openapi/v1.json`.
+A read-only REST API. The interactive reference is at `/api/docs` and the OpenAPI 3.1 document at `/api/openapi/v1.json`.
 
 | Endpoint | Returns |
 |---|---|
@@ -522,6 +522,14 @@ A read-only REST API. The interactive reference is at `/api/docs` and the OpenAP
 - **Failure:** RFC 9457 problem details (`application/problem+json`) with a stable `code` (for example `project.not_found`, `validation_failed` or `route_not_found`) and a `traceId`. Validation errors list `errors` by field. Unknown routes, unknown versions (`api_version_unsupported`), wrong methods (405) and unhandled exceptions get the same shape. Paths outside `/api` keep the HTML not-found page.
 
 **Versioning:** the version is in the URL. Every API response carries an `api-supported-versions` header. A breaking change goes in a new version that is mapped and documented next to `v1`; adding fields isn't breaking.
+
+**Security:**
+- **Rate limit:** each client gets 60 requests a minute (sliding window), counted over everything under `/api`, including unknown paths. Over the limit, the API answers `429` `rate_limited` with `Retry-After`. Tune or turn it off under `Api:RateLimiting`.
+- **Client address:** forwarded headers are ignored unless the request comes from a proxy listed under `ReverseProxy:KnownProxies` or `KnownNetworks`, so the limit can't be dodged with a fake `X-Forwarded-For`. Behind Cloudflare Tunnel, set `ClientIpHeader` to `CF-Connecting-IP` and list cloudflared's address or Docker network. Otherwise every visitor shares one limit.
+- **Read-only:** anything but `GET` under `/api` gets `405` before routing. A test checks that every API route is GET-only.
+- **Parameters:** each endpoint accepts only the query parameters it declares, each once and at most 64 characters. Slugs must be valid slugs. Any violation is a `400` `validation_failed` that lists every problem by field.
+- **No leaks:** there's no `Server` header, and API responses are `no-store` and `nosniff`. Unexpected errors are a generic 500 in every environment. The OpenAPI document names no server URL. A test scans the responses for addresses, ports, image tags and exception text.
+- **Usage log:** one line per request, `API GET /api/v1/services/{slug} answered 200 in 4.2 ms for 203.0.113.0`. It logs the route template rather than the filled-in path, never the query string, and only the client's /24 (IPv4) or /48 (IPv6) network.
 
 ### Tests
 

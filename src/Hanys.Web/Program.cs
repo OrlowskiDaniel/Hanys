@@ -7,6 +7,7 @@ using Hanys.Web.Components;
 using Hanys.Contracts.Realtime;
 using Hanys.Web.Health;
 using Hanys.Web.Realtime;
+using Hanys.Web.Security;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using System.Text.Json;
@@ -15,6 +16,9 @@ var builder = WebApplication.CreateBuilder(args);
 
 // The résumé served by /api/v1/resume. Optional: without it the endpoint answers 404.
 builder.Configuration.AddJsonFile("resume.json", optional: true, reloadOnChange: true);
+
+// Don't announce the server software.
+builder.WebHost.ConfigureKestrel(kestrel => kestrel.AddServerHeader = false);
 
 builder.Logging.ClearProviders();
 builder.Logging.AddJsonConsole(options =>
@@ -56,6 +60,9 @@ builder.Services.AddHealthChecks()
     .AddCheck<MonitoringHealthCheck>("monitoring", tags: ["ready"]);
 
 var app = builder.Build();
+
+// First, so rate limiting and logs see the real client address (from trusted proxies only).
+app.UseTrustedForwardedHeaders();
 
 app.UseExceptionHandler();
 if (!app.Environment.IsDevelopment())

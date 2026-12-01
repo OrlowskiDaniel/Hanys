@@ -21,6 +21,7 @@ internal static class ApiProblems
         StatusCodes.Status404NotFound => "The resource was not found.",
         StatusCodes.Status405MethodNotAllowed => "The method is not allowed for this resource.",
         StatusCodes.Status409Conflict => "The request conflicts with the current state.",
+        StatusCodes.Status429TooManyRequests => "Too many requests.",
         StatusCodes.Status503ServiceUnavailable => "The service is temporarily unavailable.",
         >= 500 => "An unexpected error occurred.",
         _ => "The request failed."
@@ -31,6 +32,7 @@ internal static class ApiProblems
         StatusCodes.Status400BadRequest => ApiErrorCodes.BadRequest,
         StatusCodes.Status404NotFound => ApiErrorCodes.RouteNotFound,
         StatusCodes.Status405MethodNotAllowed => ApiErrorCodes.MethodNotAllowed,
+        StatusCodes.Status429TooManyRequests => ApiErrorCodes.RateLimited,
         >= 500 => ApiErrorCodes.InternalError,
         _ => ApiErrorCodes.HttpError
     };
@@ -55,9 +57,11 @@ internal static class ApiProblems
     /// Status code pages for <c>/api</c>: a response that ended with an error status and no body
     /// (no matching route, wrong method, a request that couldn't be bound) gets problem details.
     /// </summary>
-    public static async Task WriteStatusCodeProblemAsync(StatusCodeContext context)
+    public static Task WriteStatusCodeProblemAsync(StatusCodeContext context) => WriteStatusCodeProblemAsync(context.HttpContext);
+
+    /// <inheritdoc cref="WriteStatusCodeProblemAsync(StatusCodeContext)"/>
+    public static async Task WriteStatusCodeProblemAsync(HttpContext http)
     {
-        var http = context.HttpContext;
         var status = http.Response.StatusCode;
         var problem = new ProblemDetails { Status = status, Title = TitleFor(status) };
 
