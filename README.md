@@ -507,7 +507,12 @@ A background service deletes raw metrics older than `MetricRetention:RawRetentio
 
 ### Public API (`/api/v1`)
 
-A read-only REST API. The interactive reference is at `/api/docs` and the OpenAPI 3.1 document at `/api/openapi/v1.json`.
+A read-only REST API. The full guide, with error codes, limits and examples, is in [`docs/api/README.md`](docs/api/README.md).
+
+- **Interactive reference:** `/api/docs` (Scalar).
+- **OpenAPI 3.1:** `/api/openapi/v1.json`, also committed as [`docs/api/openapi-v1.json`](docs/api/openapi-v1.json). A test fails when the API changes and that file doesn't; run the tests with `HANYS_UPDATE_OPENAPI=1` to update it.
+- **On the site:** the **API** page (`/developers`) sends live example requests and shows curl, JavaScript, C# and PowerShell samples.
+- **Example requests:** [`src/Hanys.Web/Hanys.Web.http`](src/Hanys.Web/Hanys.Web.http) covers every endpoint and every error. It runs in Visual Studio, Rider or VS Code (REST Client).
 
 | Endpoint | Returns |
 |---|---|

@@ -1,0 +1,198 @@
+@page "/developers"
+@using Hanys.Application.Features.ServiceHealth
+@using Hanys.Web.Api.Security
+@using Hanys.Web.Components.Developers
+@using Microsoft.Extensions.Options
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@inject IOptionsMonitor<ServiceCheckOptions> ServiceChecks
+@inject IOptionsMonitor<ApiRateLimitOptions> RateLimits
+
+<PageTitle>API — Hanys</PageTitle>
+
+<section class="page-intro page-intro-row">
+    <div>
+        <span class="eyebrow">For developers</span>
+        <h1>A public, <span>read-only API.</span></h1>
+        <p>Everything on this site is also available as JSON: live status, sanitized homelab metrics, public services, projects and my résumé. Free to use, no key needed.</p>
+    </div>
+    <div class="dev-actions">
+        <a class="button button-primary" href="@ApiExamples.DocsUrl" target="_blank" rel="noopener">API reference <span aria-hidden="true">↗</span></a>
+        <a class="button button-secondary" href="@ApiExamples.OpenApiUrl" target="_blank" rel="noopener">OpenAPI 3.1 <span aria-hidden="true">↗</span></a>
+    </div>
+</section>
+
+<section class="dev-facts" aria-label="API at a glance">
+    <div class="content-card"><span class="card-kicker">BASE URL</span><code>@BaseUrl.TrimEnd('/')/api/v1</code></div>
+    <div class="content-card"><span class="card-kicker">METHODS</span><strong>GET only</strong><span>Read-only, JSON</span></div>
+    <div class="content-card"><span class="card-kicker">RATE LIMIT</span><strong>@RateLimitText</strong><span>Per IP, 429 + Retry-After</span></div>
+    <div class="content-card"><span class="card-kicker">AUTH</span><strong>None</strong><span>Public data only</span></div>
+</section>
+
+<section class="dev-section" aria-labelledby="endpoints-heading">
+    <div class="section-heading">
+        <div><span class="eyebrow">Try it live</span><h2 id="endpoints-heading">Endpoints</h2></div>
+    </div>
+    <p class="dev-lead">Each <strong>Send</strong> makes a real request from your browser to this API and shows exactly what came back.</p>
+
+    <ul class="dev-endpoints" role="list">
+        @foreach (var endpoint in _endpoints)
+        {
+            var example = endpoint.Example;
+            <li class="content-card dev-endpoint">
+                <div class="dev-endpoint-head">
+                    <span class="dev-method">GET</span>
+                    <code class="dev-path">@endpoint.Template</code>
+                    <span class="dev-group">@endpoint.Group</span>
+                    <button class="button button-secondary dev-send" type="button" disabled="@(!_interactive || _pending.Contains(example))"
+                            @onclick="() => SendAsync(example)" aria-label="Send GET @example">
+                        @(_pending.Contains(example) ? "Sending…" : "Send")
+                    </button>
+                </div>
+                <p>@endpoint.Summary</p>
+                <ApiResultView Request="@example" Result="@_results.GetValueOrDefault(example)" />
+            </li>
+        }
+    </ul>
+
+    <div class="dev-errors content-card">
+        <span class="card-kicker">AND WHEN SOMETHING'S WRONG</span>
+        <p>Errors are <a href="https://www.rfc-editor.org/rfc/rfc9457" target="_blank" rel="noopener noreferrer">RFC 9457 problem details</a> with a stable <code>code</code>. Try a few:</p>
+        <div class="dev-error-buttons">
+            @foreach (var error in _errors)
+            {
+                var example = error.Example;
+                <button class="button button-secondary" type="button" disabled="@(!_interactive || _pending.Contains(example))" @onclick="() => SendAsync(example)">
+                    @error.Label <span class="dev-expected">@error.ExpectedStatus</span>
+                </button>
+            }
+        </div>
+        @foreach (var error in _errors.Where(error => _results.ContainsKey(error.Example)))
+        {
+            <ApiResultView Request="@error.Example" Result="@_results[error.Example]" />
+        }
+    </div>
+</section>
+
+<section class="dev-section" aria-labelledby="usage-heading">
+    <div class="section-heading">
+        <div><span class="eyebrow">Usage examples</span><h2 id="usage-heading">Call it from your code</h2></div>
+    </div>
+
+    <div class="content-card dev-code">
+        <div class="dev-tabs" role="tablist" aria-label="Language">
+            @foreach (var sample in _samples)
+            {
+                var id = sample.Id;
+                <button type="button" role="tab" id="tab-@id" aria-controls="panel-@id" aria-selected="@(id == _selectedSample ? "true" : "false")"
+                        tabindex="@(id == _selectedSample ? 0 : -1)" class="dev-tab @(id == _selectedSample ? "is-selected" : "")"
+                        @onclick="() => SelectSample(id)">
+                    @sample.Label
+                </button>
+            }
+            <button type="button" class="dev-copy" disabled="@(!_interactive)" @onclick="CopySampleAsync">@(_copied ? "Copied ✓" : "Copy")</button>
+        </div>
+        @foreach (var sample in _samples.Where(sample => sample.Id == _selectedSample))
+        {
+            <pre id="panel-@sample.Id" role="tabpanel" aria-labelledby="tab-@sample.Id" class="code-block" tabindex="0"><code>@sample.Code</code></pre>
+        }
+    </div>
+
+    <div class="dev-shapes">
+        <div class="content-card">
+            <span class="card-kicker">EVERY SUCCESS</span>
+            <pre class="code-block" tabindex="0"><code>@ApiExamples.SuccessShape</code></pre>
+            <p><code>count</code> only appears on lists.</p>
+        </div>
+        <div class="content-card">
+            <span class="card-kicker">EVERY ERROR</span>
+            <pre class="code-block" tabindex="0"><code>@ApiExamples.ProblemShape</code></pre>
+            <p>Quote the <code>traceId</code> if you report a problem.</p>
+        </div>
+    </div>
+</section>
+
+<aside class="notice-banner">
+    <span class="notice-icon" aria-hidden="true">✳</span>
+    <p><strong>Versioned and stable.</strong> Breaking changes go in a new version (<code>/api/v2</code>), with <code>v1</code> kept alongside. Adding fields isn't breaking, so ignore ones you don't know. The <a href="@ApiExamples.DocsUrl" target="_blank" rel="noopener">API reference</a> describes every field.</p>
+</aside>
+
+@code {
+    private readonly Dictionary<string, ApiResult> _results = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _pending = new(StringComparer.Ordinal);
+    private IReadOnlyList<ApiEndpointExample> _endpoints = [];
+    private IReadOnlyList<ApiErrorExample> _errors = [];
+    private IReadOnlyList<ApiCodeSample> _samples = [];
+    private string _selectedSample = "curl";
+    private bool _interactive;
+    private bool _copied;
+
+    private string BaseUrl => Navigation.BaseUri;
+
+    private string RateLimitText
+    {
+        get
+        {
+            var limits = RateLimits.CurrentValue;
+            if (!limits.Enabled)
+            {
+                return "None";
+            }
+
+            return limits.Window == TimeSpan.FromMinutes(1)
+                ? $"{limits.PermitLimit} / minute"
+                : $"{limits.PermitLimit} / {limits.Window.TotalSeconds:0} s";
+        }
+    }
+
+    protected override void OnInitialized()
+    {
+        // A real public service, so the service examples answer 200.
+        var service = ServiceChecks.CurrentValue.Services.FirstOrDefault(definition => definition.Public)?.Slug ?? "prometheus";
+        _endpoints = ApiExamples.Endpoints(service);
+        _errors = ApiExamples.Errors(service);
+        _samples = ApiExamples.CodeSamples(BaseUrl);
+    }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _interactive = true;
+            StateHasChanged();
+        }
+    }
+
+    private async Task SendAsync(string path)
+    {
+        if (!_pending.Add(path))
+        {
+            return;
+        }
+
+        try
+        {
+            _results[path] = await JS.InvokeAsync<ApiResult>("hanysApi.send", path);
+        }
+        catch (JSException)
+        {
+            _results[path] = new ApiResult(0, "Couldn't send the request", 0, null, null, "", false);
+        }
+        finally
+        {
+            _pending.Remove(path);
+        }
+    }
+
+    private void SelectSample(string id)
+    {
+        _selectedSample = id;
+        _copied = false;
+    }
+
+    private async Task CopySampleAsync()
+    {
+        var sample = _samples.First(sample => sample.Id == _selectedSample);
+        _copied = await JS.InvokeAsync<bool>("hanysApi.copy", sample.Code);
+    }
+}
