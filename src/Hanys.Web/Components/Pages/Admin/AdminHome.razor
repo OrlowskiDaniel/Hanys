@@ -1,0 +1,20 @@
+@page "/admin"
+
+<PageTitle>Admin — Hanys</PageTitle>
+<HeadContent><meta name="robots" content="noindex, nofollow" /></HeadContent>
+
+<section class="state-card">
+    <span class="eyebrow">Admin</span>
+    <h1>Welcome back, @UserName.</h1>
+    <p>You're signed in with GitHub. Admin tools will appear here.</p>
+    <SignOutButton />
+</section>
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState> AuthenticationState { get; set; } = null!;
+
+    private string UserName { get; set; } = "";
+
+    protected override async Task OnInitializedAsync() =>
+        UserName = (await AuthenticationState).User.Identity?.Name ?? "admin";
+}

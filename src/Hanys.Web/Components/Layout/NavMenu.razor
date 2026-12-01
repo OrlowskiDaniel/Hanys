@@ -34,6 +34,12 @@
     <NavLink class="nav-link" href="/contact" @onclick="CloseMenu">
         <span class="nav-icon" aria-hidden="true">↗</span> Contact
     </NavLink>
+    <AuthorizeView Policy="@AuthorizationPolicies.Admin">
+        <span class="nav-caption">Manage</span>
+        <NavLink class="nav-link" href="/admin" @onclick="CloseMenu">
+            <span class="nav-icon" aria-hidden="true">⚙</span> Admin
+        </NavLink>
+    </AuthorizeView>
 </nav>
 
 <div class="sidebar-bottom">

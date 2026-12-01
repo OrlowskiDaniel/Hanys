@@ -8,6 +8,7 @@ using Hanys.Contracts.Realtime;
 using Hanys.Web.Health;
 using Hanys.Web.Realtime;
 using Hanys.Web.Security;
+using Hanys.Web.Security.Authentication;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using System.Text.Json;
@@ -53,6 +54,7 @@ builder.Services.AddHostedService<MonitoringBroadcaster>();
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = ApiProblems.Customize);
 builder.Services.AddHanysApi();
+builder.Services.AddHanysAuthentication();
 builder.Services.AddHealthChecks()
     .AddCheck("self", () => HealthCheckResult.Healthy(), tags: ["live", "ready"])
     .AddDbContextCheck<ApplicationDbContext>("database", tags: ["ready"])
@@ -74,6 +76,8 @@ app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages:
 // Inside the HTML status pages: for /api it writes problem details first, so they're skipped.
 app.UseHanysApi();
 app.UseHttpsRedirection();
+// Before antiforgery, so tokens are tied to the signed-in user. Also guards everything under /admin.
+app.UseHanysAuthentication();
 app.UseAntiforgery();
 
 app.MapHealthChecks("/health/live", CreateHealthCheckOptions("live"));
@@ -81,6 +85,7 @@ app.MapHealthChecks("/health/ready", CreateHealthCheckOptions("ready"));
 
 app.MapHub<MonitoringHub>(MonitoringHubContract.Path);
 app.MapHanysApi();
+app.MapAccountEndpoints();
 
 app.MapStaticAssets();
 app.MapRazorComponents<App>()

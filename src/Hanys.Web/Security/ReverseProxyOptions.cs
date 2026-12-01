@@ -62,8 +62,10 @@ internal static class ReverseProxySetup
 
         var forwarded = new ForwardedHeadersOptions
         {
-            // Only the client address: scheme and host stay as the app sees them.
-            ForwardedHeaders = ForwardedHeaders.XForwardedFor,
+            // The client address and the scheme. The proxy ends TLS, so without the scheme the app
+            // thinks it's on http: the GitHub sign-in callback URL would be http, and HTTPS
+            // redirection would loop. The host stays as the app sees it.
+            ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto,
             ForwardedForHeaderName = options.ClientIpHeader,
             ForwardLimit = 1
         };
