@@ -101,17 +101,17 @@ Prometheus picks it up within 30 seconds, without a restart. `windows.yml` is gi
 
 Retention is set by command-line flags in `docker-compose.yml`. By default it keeps 30 days, capped at 5 GiB, and whichever limit is hit first wins. You can override both with `PROMETHEUS_RETENTION_TIME` and `PROMETHEUS_RETENTION_SIZE` in `deploy/.env`.
 
-After editing the config, validate it and reload it without a restart:
+After editing the config, validate it and reload it without a restart (from the repository root):
 
 ```powershell
-docker compose run --rm --no-deps --entrypoint promtool prometheus check config /etc/prometheus/prometheus.yml
-docker compose kill -s SIGHUP prometheus
+docker compose -f deploy/docker-compose.yml run --rm --no-deps --entrypoint promtool prometheus check config /etc/prometheus/prometheus.yml
+docker compose -f deploy/docker-compose.yml kill -s SIGHUP prometheus
 ```
 
 Changing retention flags requires recreating the container. The data volume is kept.
 
 ```powershell
-docker compose up -d --no-deps prometheus
+docker compose -f deploy/docker-compose.yml up -d --no-deps prometheus
 ```
 
 The image is pinned (`prom/prometheus:v3.16.0`). To upgrade, change the tag on purpose and re-run `verify.ps1`.

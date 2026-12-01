@@ -68,10 +68,23 @@ Write-Check 'Version' ($build.version -eq $ExpectedVersion) "v$($build.version) 
 $flags = Invoke-PrometheusApi '/api/v1/status/flags'
 $retentionTime = $flags.'storage.tsdb.retention.time'
 $retentionSize = $flags.'storage.tsdb.retention.size'
-# Prometheus size units are base-2 and it reports them that way: "5GB" is shown as "5GiB".
-$expectedSize = $ExpectedRetentionSize -replace '^(\d+)([KMGTPE])B$', '$1$2iB'
+# Prometheus size units are base-2 and it reports them in its own normalised form: "5GB" is shown
+# as "5GiB" and "1.5GB" as "1GiB512MiB". Compare both sides as byte counts instead of as text.
+function ConvertTo-Bytes([string] $Size) {
+    $unit = @{ '' = 1; K = 1KB; M = 1MB; G = 1GB; T = 1TB; P = 1PB; E = 1PB * 1KB }
+    $parts = [regex]::Matches($Size, '(\d+(?:\.\d+)?)([KMGTPE]?)(?:i?B)?')
+    if ($parts.Count -eq 0 -or ($parts | ForEach-Object { $_.Value }) -join '' -ne $Size) {
+        throw "Unsupported size '$Size'. Use a Prometheus size such as 512MB, 5GB or 1.5GB."
+    }
+    $total = [decimal]0
+    foreach ($part in $parts) {
+        $total += [decimal]::Parse($part.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture) * $unit[$part.Groups[2].Value]
+    }
+    return [math]::Floor($total)
+}
 Write-Check 'Retention time' ($retentionTime -eq $ExpectedRetentionTime) "$retentionTime (expected $ExpectedRetentionTime)"
-Write-Check 'Retention size' ($retentionSize -eq $expectedSize) "$retentionSize (expected $expectedSize)"
+Write-Check 'Retention size' ((ConvertTo-Bytes $retentionSize) -eq (ConvertTo-Bytes $ExpectedRetentionSize)) `
+    "$retentionSize (expected $ExpectedRetentionSize)"
 
 # 4. Loaded configuration: scrape intervals as Prometheus actually parsed them.
 $config = (Invoke-PrometheusApi '/api/v1/status/config').yaml
