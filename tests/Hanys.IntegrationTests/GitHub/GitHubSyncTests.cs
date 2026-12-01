@@ -205,6 +205,37 @@ public sealed class GitHubSyncTests(PostgresFixture postgres) : IAsyncLifetime
         }
     }
 
+    [Fact]
+    public async Task A_manual_request_runs_a_sync_without_waiting_for_the_schedule()
+    {
+        _api.Repos = [FakeGitHubApi.Repo(101, "hanys")];
+        var service = _services.GetServices<IHostedService>().OfType<GitHubSyncBackgroundService>().Single();
+        var state = _services.GetRequiredService<GitHubSyncState>();
+
+        await service.StartAsync(CancellationToken.None);
+        try
+        {
+            Assert.True(await WaitForAsync(() => state.IsSchedulerActive ? (object)true : null) is true);
+
+            // Asked during the startup delay: runs at once instead of after it.
+            Assert.Equal(ManualSyncRequest.Accepted, state.RequestRun(_time.GetUtcNow()));
+            await WaitForAsync(() => state.Snapshot() is { NextRunAtUtc: not null } s ? s : null);
+            Assert.Equal(1, _api.ListRequests);
+            Assert.True(_time.GetUtcNow() - Start < TimeSpan.FromSeconds(10));
+
+            // And again between scheduled runs, once the cooldown has passed.
+            _time.Advance(GitHubSyncState.ManualRunCooldown);
+            Assert.Equal(ManualSyncRequest.Accepted, state.RequestRun(_time.GetUtcNow()));
+            await WaitForAsync(() => _api.ListRequests == 2 && !state.Snapshot().IsRunning && state.Snapshot().NextRunAtUtc is not null ? (object)true : null);
+        }
+        finally
+        {
+            await service.StopAsync(CancellationToken.None);
+        }
+
+        Assert.False(state.IsSchedulerActive);
+    }
+
     private static async Task<T> WaitForAsync<T>(Func<T?> probe) where T : class
     {
         var deadline = DateTime.UtcNow.AddSeconds(30);

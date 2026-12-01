@@ -2,7 +2,24 @@
     <Found Context="routeData">
         <ErrorBoundary @ref="_errorBoundary">
             <ChildContent>
-                <RouteView RouteData="routeData" DefaultLayout="typeof(Layout.MainLayout)" />
+                <AuthorizeRouteView RouteData="routeData" DefaultLayout="typeof(Layout.MainLayout)">
+                    <NotAuthorized>
+                        @if (context.User.Identity?.IsAuthenticated == true)
+                        {
+                            <AccessDeniedCard />
+                        }
+                        else
+                        {
+                            <RedirectToLogin />
+                        }
+                    </NotAuthorized>
+                    <Authorizing>
+                        <main class="route-loading" role="status" aria-live="polite">
+                            <span class="loading-spinner" aria-hidden="true"></span>
+                            Checking access...
+                        </main>
+                    </Authorizing>
+                </AuthorizeRouteView>
             </ChildContent>
             <ErrorContent Context="exception">
                 <LayoutView Layout="typeof(Layout.MainLayout)">

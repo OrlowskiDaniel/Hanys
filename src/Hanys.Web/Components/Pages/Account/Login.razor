@@ -1,0 +1,50 @@
+@page "/account/login"
+@using Microsoft.Extensions.Options
+@inject IOptions<GitHubSignInOptions> GitHub
+
+<PageTitle>Sign in — Hanys</PageTitle>
+<HeadContent><meta name="robots" content="noindex, nofollow" /></HeadContent>
+
+<section class="state-card">
+    <span class="eyebrow">Admin / Sign in</span>
+    <h1>Sign in to manage Hanys.</h1>
+
+    @if (ErrorMessage is not null)
+    {
+        <p class="form-error" role="alert">@ErrorMessage</p>
+    }
+
+    @if (GitHub.Value.IsConfigured)
+    {
+        <p>The admin area is for the site owner. Sign in with GitHub; only allowlisted accounts get in.</p>
+        <form method="post" action="@AccountPaths.ExternalLogin">
+            <AntiforgeryToken />
+            <input type="hidden" name="returnUrl" value="@SafeReturnUrl" />
+            <button type="submit" class="button button-primary">Sign in with GitHub <span aria-hidden="true">↗</span></button>
+        </form>
+    }
+    else
+    {
+        <p>GitHub sign-in isn't configured on this server, so the admin area is closed.</p>
+        <NavLink class="button button-secondary" href="/">Back to overview</NavLink>
+    }
+</section>
+
+@code {
+    // The cookie handler sends "ReturnUrl"; query parameter names are matched case-insensitively.
+    [SupplyParameterFromQuery(Name = "ReturnUrl")]
+    public string? ReturnUrl { get; set; }
+
+    [SupplyParameterFromQuery(Name = "error")]
+    public string? Error { get; set; }
+
+    private string SafeReturnUrl => ReturnUrls.Sanitize(ReturnUrl);
+
+    // Fixed messages only: nothing from the query string is shown.
+    private string? ErrorMessage => Error switch
+    {
+        "failed" => "Sign-in didn't complete. It may have been cancelled or taken too long. Try again.",
+        "unavailable" => "GitHub sign-in isn't available right now.",
+        _ => null
+    };
+}

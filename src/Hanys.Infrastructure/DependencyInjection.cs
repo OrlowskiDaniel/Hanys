@@ -5,10 +5,12 @@ using Hanys.Application.Features.Metrics;
 using Hanys.Application.Features.Monitoring;
 using Hanys.Application.Features.ServiceHealth;
 using Hanys.Application.Interfaces.GitHub;
+using Hanys.Application.Interfaces.Management;
 using Hanys.Application.Interfaces.Monitoring;
 using Hanys.Application.Interfaces.Persistence;
 using Hanys.Infrastructure.BackgroundJobs;
 using Hanys.Infrastructure.GitHub;
+using Hanys.Infrastructure.Management;
 using Hanys.Infrastructure.Monitoring;
 using Hanys.Infrastructure.Monitoring.Prometheus;
 using Hanys.Infrastructure.Monitoring.ServiceChecks;
@@ -32,7 +34,27 @@ public static class DependencyInjection
         services.AddMonitoring();
         services.AddGitHub();
         services.AddBackgroundJobs();
+        services.AddManagementAgent();
         return services;
+    }
+
+    private static void AddManagementAgent(this IServiceCollection services)
+    {
+        services.AddOptions<ManagementAgentOptions>()
+            .BindConfiguration(ManagementAgentOptions.SectionName)
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<ManagementAgentOptions>, OptionsValidator<ManagementAgentOptions>>(
+            _ => new OptionsValidator<ManagementAgentOptions>(options => options.Validate()));
+
+        services.AddTransient<AgentSigningHandler>();
+        services.AddHttpClient<IInfrastructureAgent, ManagementAgentClient>((serviceProvider, client) =>
+            {
+                var options = serviceProvider.GetRequiredService<IOptions<ManagementAgentOptions>>().Value;
+                // Unconfigured: never used (the client checks first), but HttpClient wants an address.
+                client.BaseAddress = options.BaseUrl ?? new Uri("http://agent.invalid");
+                client.Timeout = options.Timeout;
+            })
+            .AddHttpMessageHandler<AgentSigningHandler>();
     }
 
     private static void AddPersistence(this IServiceCollection services)
@@ -64,6 +86,8 @@ public static class DependencyInjection
         services.AddScoped<IServiceStatusChangeRepository, ServiceStatusChangeRepository>();
         services.AddScoped<ISourceRepositoryRepository, SourceRepositoryRepository>();
         services.AddScoped<IRepositorySyncRunRepository, RepositorySyncRunRepository>();
+        services.AddScoped<IAuditLogRepository, AuditLogRepository>();
+        services.AddScoped<IMaintenanceModeRepository, MaintenanceModeRepository>();
     }
 
     private static void AddMonitoring(this IServiceCollection services)
@@ -215,6 +239,7 @@ public static class DependencyInjection
             _ => new OptionsValidator<MetricRetentionOptions>(options => options.Validate()));
 
         services.AddHostedService<MetricRetentionBackgroundService>();
+        services.AddHostedService<MaintenanceStateLoader>();
 
         services.AddOptions<MonitoringPollingOptions>()
             .BindConfiguration(MonitoringPollingOptions.SectionName)

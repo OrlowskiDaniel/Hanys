@@ -1,4 +1,10 @@
 <Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Hanys.Agent/Hanys.Agent.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Hanys.Agent.Tests/Hanys.Agent.Tests.csproj" />
+  </Folder>
   <Project Path="src/Hanys.Application/Hanys.Application.csproj" Id="4e54995d-176d-40b9-8672-1329c53849af" />
   <Project Path="src/Hanys.Contracts/Hanys.Contracts.csproj" Id="8bba4230-c838-4dfc-970e-dfabf1571e88" />
   <Project Path="src/Hanys.Domain/Hanys.Domain.csproj" Id="3e840a04-af5e-4773-8ec0-e7478bcd0998" />

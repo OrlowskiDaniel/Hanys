@@ -1,0 +1,13 @@
+@using Hanys.Application.Features.Maintenance
+@inject MaintenanceState Maintenance
+
+@* Only admins can see the site while it's closed, so only they need reminding. *@
+<AuthorizeView Policy="@AuthorizationPolicies.Admin">
+    @if (Maintenance.Current.IsEnabled)
+    {
+        <div class="maintenance-banner" role="status">
+            <strong>Maintenance mode is on.</strong> Visitors see a "back soon" page; you're seeing the site because you're signed in.
+            <NavLink href="/admin">Manage</NavLink>
+        </div>
+    }
+</AuthorizeView>

@@ -18,6 +18,9 @@ internal sealed class SourceRepositoryRepository(ApplicationDbContext dbContext)
     public Task<int> CountActiveAsync(CancellationToken cancellationToken = default) =>
         dbContext.SourceRepositories.CountAsync(repository => repository.RemovedAtUtc == null, cancellationToken);
 
+    public Task<SourceRepository?> GetByGitHubIdAsync(long gitHubId, CancellationToken cancellationToken = default) =>
+        dbContext.SourceRepositories.SingleOrDefaultAsync(repository => repository.GitHubId == gitHubId, cancellationToken);
+
     public void Add(SourceRepository repository) => dbContext.SourceRepositories.Add(repository);
 }
 

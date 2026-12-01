@@ -1,4 +1,5 @@
 using Hanys.Application.Common;
+using Hanys.Application.Features.Audit;
 using Hanys.Application.Interfaces.Persistence;
 using Hanys.Contracts.Requests;
 using Hanys.Contracts.Responses;
@@ -10,6 +11,7 @@ namespace Hanys.Application.Features.Projects;
 internal sealed class ProjectService(
     IProjectRepository projects,
     IUnitOfWork unitOfWork,
+    AuditTrail audit,
     TimeProvider timeProvider) : IProjectService
 {
     public async Task<IReadOnlyList<ProjectResponse>> ListAsync(CancellationToken cancellationToken = default) =>
@@ -47,6 +49,7 @@ internal sealed class ProjectService(
         var project = Project.Create(
             valid.Name, valid.Slug, valid.Summary, valid.RepositoryUrl, valid.DisplayOrder, timeProvider.GetUtcNow());
         projects.Add(project);
+        await audit.RecordAsync(AuditActions.ProjectCreated, valid.Slug.Value, valid.Name, cancellationToken);
 
         return await SaveAsync(project, valid.Slug, cancellationToken);
     }
@@ -77,8 +80,11 @@ internal sealed class ProjectService(
             return ProjectErrors.SlugTaken(valid.Slug);
         }
 
+        var previousSlug = project.Slug;
         project.UpdateDetails(
             valid.Name, valid.Slug, valid.Summary, valid.RepositoryUrl, valid.DisplayOrder, timeProvider.GetUtcNow());
+        await audit.RecordAsync(AuditActions.ProjectUpdated, valid.Slug.Value,
+            previousSlug == valid.Slug ? valid.Name : $"{valid.Name} (renamed from {previousSlug.Value})", cancellationToken);
 
         return await SaveAsync(project, valid.Slug, cancellationToken);
     }
@@ -92,6 +98,7 @@ internal sealed class ProjectService(
         }
 
         projects.Remove(project);
+        await audit.RecordAsync(AuditActions.ProjectDeleted, project.Slug.Value, project.Name, cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return Result.Success();
     }

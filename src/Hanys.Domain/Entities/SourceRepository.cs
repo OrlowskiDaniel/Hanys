@@ -37,7 +37,19 @@ public sealed class SourceRepository
     /// <summary><c>owner/name</c>.</summary>
     public string FullName { get; private set; } = null!;
 
+    /// <summary>GitHub's description, as last synchronized.</summary>
     public string? Description { get; private set; }
+
+    /// <summary>
+    /// The admin's own description, shown instead of GitHub's. Synchronization never touches it,
+    /// so it survives every sync; null shows GitHub's.
+    /// </summary>
+    public string? CustomDescription { get; private set; }
+
+    public DateTimeOffset? CustomDescriptionUpdatedAtUtc { get; private set; }
+
+    /// <summary>What the public site shows.</summary>
+    public string? DisplayDescription => CustomDescription ?? Description;
 
     public Uri HtmlUrl { get; private set; } = null!;
 
@@ -139,6 +151,22 @@ public sealed class SourceRepository
 
         RemovedAtUtc = Guard.Utc(nowUtc, nameof(nowUtc));
         PinnedPosition = null;
+        return true;
+    }
+
+    /// <summary>Sets or (with blank text) clears the custom description.</summary>
+    /// <returns>True when it changed.</returns>
+    public bool SetCustomDescription(string? text, DateTimeOffset nowUtc)
+    {
+        var value = Guard.OptionalText(text, DescriptionMaxLength, "Custom description");
+        var now = Guard.Utc(nowUtc, nameof(nowUtc));
+        if (value == CustomDescription)
+        {
+            return false;
+        }
+
+        CustomDescription = value;
+        CustomDescriptionUpdatedAtUtc = now;
         return true;
     }
 

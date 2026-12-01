@@ -20,6 +20,8 @@ internal sealed class SourceRepositoryConfiguration : IEntityTypeConfiguration<S
         builder.Property(repository => repository.Name).HasMaxLength(SourceRepository.NameMaxLength);
         builder.Property(repository => repository.FullName).HasMaxLength(SourceRepository.FullNameMaxLength);
         builder.Property(repository => repository.Description).HasMaxLength(SourceRepository.DescriptionMaxLength);
+        builder.Property(repository => repository.CustomDescription).HasMaxLength(SourceRepository.DescriptionMaxLength);
+        builder.Ignore(repository => repository.DisplayDescription);
         builder.Property(repository => repository.HtmlUrl)
             .HasConversion(url => url.AbsoluteUri, value => new Uri(value))
             .HasMaxLength(SourceRepository.UrlMaxLength);

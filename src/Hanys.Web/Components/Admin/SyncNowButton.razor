@@ -1,0 +1,52 @@
+@using Hanys.Application.Features.GitHubSync
+@inherits AdminComponentBase
+
+<div class="sync-now">
+    <button type="button" class="button button-secondary" disabled="@_busy" @onclick="RequestAsync">
+        @(_busy ? "Requesting..." : "Sync now")
+    </button>
+    @if (_message is not null)
+    {
+        <span class="admin-hint" role="status">@_message</span>
+    }
+    @if (UnexpectedError is not null)
+    {
+        <span class="form-error" role="alert">@UnexpectedError</span>
+    }
+</div>
+
+@code {
+    /// <summary>Called after a request is accepted, so the page can refresh its status.</summary>
+    [Parameter] public EventCallback Requested { get; set; }
+
+    private bool _busy;
+    private string? _message;
+
+    private async Task RequestAsync()
+    {
+        _busy = true;
+        _message = null;
+        ManualSyncRequest outcome = default;
+        var done = await TryAsync(async () =>
+            outcome = await InScopeAsync(services => services.GetRequiredService<RepositoryAdministration>().RequestSyncAsync()));
+        _busy = false;
+        if (!done)
+        {
+            return;
+        }
+
+        _message = outcome switch
+        {
+            ManualSyncRequest.Accepted => "Sync started. It usually takes a few seconds; refresh to see the result.",
+            ManualSyncRequest.AlreadyRunning => "A sync is already running.",
+            ManualSyncRequest.AlreadyRequested => "A sync is already about to start.",
+            ManualSyncRequest.TooSoon => $"Wait a minute between manual syncs (GitHub rate limits).",
+            _ => "GitHub sync isn't running on this server: it's disabled or GitHub:Username isn't set."
+        };
+
+        if (outcome == ManualSyncRequest.Accepted)
+        {
+            await Requested.InvokeAsync();
+        }
+    }
+}
