@@ -217,4 +217,31 @@ public sealed class MonitoringHubTests : IAsyncLifetime
 
         Assert.Contains("Method does not exist", error.Message);
     }
+
+    [Fact]
+    public async Task An_oversized_client_message_closes_the_connection()
+    {
+        // The hub accepts at most 4 KB per message: clients have nothing to send but protocol frames.
+        var (connection, _) = await ConnectAsync();
+        var closed = new TaskCompletionSource<Exception?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        connection.Closed += error => { closed.TrySetResult(error); return Task.CompletedTask; };
+
+        _ = connection.SendAsync("GetCurrent", new string('x', 64 * 1024)).ContinueWith(_ => { }, TaskScheduler.Default);
+
+        await closed.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        Assert.Equal(HubConnectionState.Disconnected, connection.State);
+    }
+
+    [Fact]
+    public async Task Other_clients_keep_receiving_after_one_is_cut_off()
+    {
+        var (abusive, _) = await ConnectAsync();
+        var (_, updates) = await ConnectAsync();
+        Next(updates); // the initial "starting" state
+
+        _ = abusive.SendAsync("GetCurrent", new string('x', 64 * 1024)).ContinueWith(_ => { }, TaskScheduler.Default);
+        PublishSnapshot(cpu: 7, "web");
+
+        Assert.Equal(7, Cpu(Next(updates)));
+    }
 }

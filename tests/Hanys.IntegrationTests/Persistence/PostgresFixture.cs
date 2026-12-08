@@ -3,6 +3,7 @@ using Hanys.Infrastructure;
 using Hanys.Infrastructure.Persistence;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 using Testcontainers.PostgreSql;
 
 namespace Hanys.IntegrationTests.Persistence;
@@ -20,12 +21,18 @@ public sealed class PostgresFixture : IAsyncLifetime
 
     /// <summary>Builds services through the real <c>AddInfrastructure</c> registration.</summary>
     /// <param name="configure">Runs after the real registrations, e.g. to replace a dependency with a fake.</param>
-    public ServiceProvider CreateServices(bool applyMigrationsOnStartup = true, Action<IServiceCollection>? configure = null)
+    /// <param name="database">A database of its own in the same container, for tests that change the schema.</param>
+    public ServiceProvider CreateServices(
+        bool applyMigrationsOnStartup = true, Action<IServiceCollection>? configure = null, string? database = null)
     {
+        var connectionString = database is null
+            ? ConnectionString
+            : new NpgsqlConnectionStringBuilder(ConnectionString) { Database = database }.ConnectionString;
+
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
-                [$"ConnectionStrings:{DatabaseOptions.ConnectionStringName}"] = ConnectionString,
+                [$"ConnectionStrings:{DatabaseOptions.ConnectionStringName}"] = connectionString,
                 [$"{DatabaseOptions.SectionName}:{nameof(DatabaseOptions.ApplyMigrationsOnStartup)}"] =
                     applyMigrationsOnStartup.ToString()
             })

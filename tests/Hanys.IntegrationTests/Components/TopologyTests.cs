@@ -30,10 +30,10 @@ internal static class TopologyData
             Node("grafana", parent: "docker-host"),
             Node("prometheus", parent: "docker-host"),
             Node("postgresql", status: "Unavailable", parent: "docker-host")) with
-        {
-            Dependencies = [new TopologyDependencyResponse("grafana", "prometheus")],
-            OverallStatus = "Degraded"
-        };
+    {
+        Dependencies = [new TopologyDependencyResponse("grafana", "prometheus")],
+        OverallStatus = "Degraded"
+    };
 }
 
 public sealed class TopologyLayoutTests
@@ -123,9 +123,9 @@ public sealed class TopologyPageTests : BunitContext
         Assert.Equal(4, page.FindAll("g.topo-node").Count);
         Assert.Equal(3, page.FindAll("path.topo-link").Count);       // host → each service
         Assert.Single(page.FindAll("path.topo-dependency"));         // grafana → prometheus
-        Assert.Contains("status-unavailable", page.FindAll("g.topo-node").Single(n => n.GetAttribute("aria-label")!.StartsWith("POSTGRESQL")).ClassName);
+        Assert.Contains("status-unavailable", page.FindAll("g.topo-node").Single(n => n.GetAttribute("aria-label")!.StartsWith("POSTGRESQL", StringComparison.Ordinal)).ClassName);
         Assert.Equal("POSTGRESQL, service, Down", page.FindAll("g.topo-node")
-            .Select(n => n.GetAttribute("aria-label")).Single(l => l!.StartsWith("POSTGRESQL")));
+            .Select(n => n.GetAttribute("aria-label")).Single(l => l!.StartsWith("POSTGRESQL", StringComparison.Ordinal)));
         Assert.Contains("Some systems degraded", page.Find(".topo-pill").TextContent);
     }
 
@@ -135,7 +135,7 @@ public sealed class TopologyPageTests : BunitContext
         _updates.Current = TopologyData.Homelab();
         var page = RenderAt("/topology");
 
-        page.FindAll("g.topo-node").Single(n => n.GetAttribute("aria-label")!.StartsWith("GRAFANA")).Click();
+        page.FindAll("g.topo-node").Single(n => n.GetAttribute("aria-label")!.StartsWith("GRAFANA", StringComparison.Ordinal)).Click();
 
         Assert.EndsWith("/topology?node=grafana", Services.GetRequiredService<NavigationManager>().Uri);
     }
@@ -146,7 +146,7 @@ public sealed class TopologyPageTests : BunitContext
         _updates.Current = TopologyData.Homelab();
         var page = RenderAt("/topology");
 
-        page.FindAll("g.topo-node").Single(n => n.GetAttribute("aria-label")!.StartsWith("PROMETHEUS")).KeyDown("Enter");
+        page.FindAll("g.topo-node").Single(n => n.GetAttribute("aria-label")!.StartsWith("PROMETHEUS", StringComparison.Ordinal)).KeyDown("Enter");
 
         Assert.EndsWith("?node=prometheus", Services.GetRequiredService<NavigationManager>().Uri);
     }

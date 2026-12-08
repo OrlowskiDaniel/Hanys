@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using Hanys.Infrastructure.Identity;
 using Hanys.Infrastructure.Persistence;
@@ -163,7 +164,7 @@ public sealed class AuthenticationTests(PostgresFixture postgres) : IAsyncLifeti
         await using (var scope = host.Factory.Services.CreateAsyncScope())
         {
             var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
-            var user = (await users.FindByLoginAsync("GitHub", AuthTestHost.AdminGitHubId.ToString()))!;
+            var user = (await users.FindByLoginAsync("GitHub", AuthTestHost.AdminGitHubId.ToString(CultureInfo.InvariantCulture)))!;
             await users.UpdateSecurityStampAsync(user);
         }
 

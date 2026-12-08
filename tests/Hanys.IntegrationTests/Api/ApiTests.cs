@@ -88,7 +88,7 @@ public sealed class ApiTests : IAsyncLifetime
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var raw = await response.Content.ReadAsStringAsync();
-        var data = JsonDocument.Parse(raw).RootElement.GetProperty("data");
+        var data = JsonElement.Parse(raw).GetProperty("data");
         Assert.Equal("Healthy", data.GetProperty("status").GetString());
         Assert.Equal(42, data.GetProperty("hosts")[0].GetProperty("cpuPercent").GetDouble());
         Assert.Equal("web", Assert.Single(data.GetProperty("containers").EnumerateArray()).GetProperty("name").GetString());

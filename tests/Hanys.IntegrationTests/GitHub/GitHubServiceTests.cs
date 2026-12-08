@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Text;
 using Hanys.Application.Common;
@@ -40,9 +41,9 @@ public sealed class GitHubServiceTests
 
     private static HttpResponseMessage WithRateLimit(HttpResponseMessage response, int remaining, DateTimeOffset reset, int limit = 5000)
     {
-        response.Headers.Add("x-ratelimit-limit", limit.ToString());
-        response.Headers.Add("x-ratelimit-remaining", remaining.ToString());
-        response.Headers.Add("x-ratelimit-reset", reset.ToUnixTimeSeconds().ToString());
+        response.Headers.Add("x-ratelimit-limit", limit.ToString(CultureInfo.InvariantCulture));
+        response.Headers.Add("x-ratelimit-remaining", remaining.ToString(CultureInfo.InvariantCulture));
+        response.Headers.Add("x-ratelimit-reset", reset.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture));
         response.Headers.Add("x-ratelimit-resource", "core");
         return response;
     }

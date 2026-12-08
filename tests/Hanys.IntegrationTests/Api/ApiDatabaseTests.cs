@@ -93,7 +93,7 @@ public sealed class ApiDatabaseTests(PostgresFixture postgres) : IAsyncLifetime
         var history = (await DataAsync($"/api/v1/services/{node.Slug.Value}/history?from=2026-11-30T00:00:00Z&to=2026-12-01T00:00:00Z"))
             .GetProperty("data");
 
-        Assert.Equal(DateTimeOffset.Parse("2026-11-30T00:00:00Z"), history.GetProperty("fromUtc").GetDateTimeOffset());
+        Assert.Equal(new DateTimeOffset(2026, 11, 30, 0, 0, 0, TimeSpan.Zero), history.GetProperty("fromUtc").GetDateTimeOffset());
         Assert.Equal(0, history.GetProperty("changes").GetArrayLength());
     }
 
