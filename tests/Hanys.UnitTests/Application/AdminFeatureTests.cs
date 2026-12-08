@@ -299,14 +299,38 @@ public sealed class ContainerManagementTests
         Assert.Equal(0, _unitOfWork.SaveCount);
     }
 
+    [Fact]
+    public async Task Listing_containers_passes_the_agents_answer_through_without_auditing()
+    {
+        _agent.Containers = Result<IReadOnlyList<ManagedContainer>>.Success(
+            [new ManagedContainer("hanys-prometheus", "running", "healthy", Now, CanRestart: true)]);
+
+        var result = await Management().ListAsync();
+
+        Assert.Equal("hanys-prometheus", Assert.Single(result.Value).Name);
+        Assert.Empty(_audit.Items);
+    }
+
+    [Fact]
+    public async Task An_agent_error_is_returned_not_thrown()
+    {
+        _agent.Containers = AgentErrors.NotConfigured;
+
+        var result = await Management().ListAsync();
+
+        Assert.Equal(AgentErrors.NotConfigured, result.Error);
+    }
+
     private sealed class ScriptedAgent : IInfrastructureAgent
     {
         public Result<ContainerRestart> Restart { get; set; } = AgentErrors.NotConfigured;
 
+        public Result<IReadOnlyList<ManagedContainer>> Containers { get; set; } = Result<IReadOnlyList<ManagedContainer>>.Success([]);
+
         public bool IsConfigured => true;
 
         public Task<Result<IReadOnlyList<ManagedContainer>>> ListContainersAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(Result<IReadOnlyList<ManagedContainer>>.Success([]));
+            Task.FromResult(Containers);
 
         public Task<Result<ContainerRestart>> RestartContainerAsync(string name, CancellationToken cancellationToken = default) =>
             Task.FromResult(Restart);

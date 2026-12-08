@@ -1,0 +1,10 @@
+{
+  "$schema": "https://xunit.net/schema/current/xunit.runner.schema.json",
+  "methodDisplay": "method",
+  "parallelizeAssembly": false,
+  "parallelizeTestCollections": true,
+  "maxParallelThreads": 0,
+  "diagnosticMessages": false,
+  "longRunningTestSeconds": 30,
+  "shadowCopy": false
+}
