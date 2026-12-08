@@ -4,6 +4,7 @@ using Hanys.Agent.Docker;
 using Hanys.Application.Interfaces.Management;
 using Hanys.Contracts.Agent;
 using Hanys.Infrastructure.Management;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
@@ -22,9 +23,36 @@ public sealed class AgentConfigurationAndClientTests
     {
         await using var host = new AgentHost(new Dictionary<string, string?> { [key] = value });
 
-        var exception = Assert.ThrowsAny<Exception>(() => host.CreateClient());
-        Assert.Contains("Agent:", exception.ToString());
+        // Only "it doesn't start" is checked here. When a host fails to start, the test server
+        // sometimes surfaces an ObjectDisposedException from its own teardown instead of the
+        // validation error (seen on CI runners), so the reason is checked by the test below.
+        Assert.ThrowsAny<Exception>(() => host.CreateClient());
     }
+
+    [Theory]
+    [InlineData("Agent:Keys:hanys-web", "")]
+    [InlineData("Agent:Keys:hanys-web", "c2hvcnQ=")]
+    [InlineData("Agent:Containers:bad name!:Operations:0", "Restart")]
+    [InlineData("Agent:AllowedClockSkew", "01:00:00")]
+    [InlineData("Agent:Docker:Endpoint", "ftp://docker")]
+    public void Unsafe_settings_are_rejected_with_the_setting_named(string key, string value)
+    {
+        // The same binding and validator the agent runs at start-up (ValidateOnStart).
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(AgentHost.Settings(new Dictionary<string, string?> { [key] = value })).Build();
+        var options = configuration.GetSection(AgentOptions.SectionName).Get<AgentOptions>() ?? new AgentOptions();
+
+        var result = new AgentOptionsValidator().Validate(Options.DefaultName, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains("Agent:", result.FailureMessage, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_test_baseline_settings_are_valid() =>
+        Assert.True(new AgentOptionsValidator().Validate(
+            Options.DefaultName,
+            new ConfigurationBuilder().AddInMemoryCollection(AgentHost.Settings()).Build()
+                .GetSection(AgentOptions.SectionName).Get<AgentOptions>()!).Succeeded);
 
     [Fact]
     public async Task The_web_apps_client_signs_requests_the_agent_accepts()

@@ -27,20 +27,7 @@ internal sealed class AgentHost : IAsyncDisposable
 
     public AgentHost(IDictionary<string, string?>? settings = null)
     {
-        var values = new Dictionary<string, string?>
-        {
-            [$"Agent:Keys:{KeyId}"] = Convert.ToBase64String(Secret),
-            ["Agent:Containers:hanys-prometheus:Operations:0"] = "Inspect",
-            ["Agent:Containers:hanys-prometheus:Operations:1"] = "Restart",
-            ["Agent:Containers:hanys-grafana:Operations:0"] = "Inspect",
-            ["Agent:Containers:hanys-postgres:Operations:0"] = "Inspect",
-            ["Agent:Containers:hanys-postgres:Operations:1"] = "Restart",
-            ["Agent:RequestsPerMinute"] = "1000",
-        };
-        foreach (var (key, value) in settings ?? new Dictionary<string, string?>())
-        {
-            values[key] = value;
-        }
+        var values = Settings(settings);
 
         Docker.Add(new DockerContainer("hanys-prometheus", "running", "healthy", Start.AddDays(-1)));
         Docker.Add(new DockerContainer("hanys-grafana", "running", null, Start.AddHours(-3)));
@@ -56,6 +43,27 @@ internal sealed class AgentHost : IAsyncDisposable
                 services.AddSingleton<IDockerEngine>(Docker);
             });
         });
+    }
+
+    /// <summary>The agent's test configuration: a valid baseline with <paramref name="overrides"/> applied.</summary>
+    public static Dictionary<string, string?> Settings(IDictionary<string, string?>? overrides = null)
+    {
+        var values = new Dictionary<string, string?>
+        {
+            [$"Agent:Keys:{KeyId}"] = Convert.ToBase64String(Secret),
+            ["Agent:Containers:hanys-prometheus:Operations:0"] = "Inspect",
+            ["Agent:Containers:hanys-prometheus:Operations:1"] = "Restart",
+            ["Agent:Containers:hanys-grafana:Operations:0"] = "Inspect",
+            ["Agent:Containers:hanys-postgres:Operations:0"] = "Inspect",
+            ["Agent:Containers:hanys-postgres:Operations:1"] = "Restart",
+            ["Agent:RequestsPerMinute"] = "1000",
+        };
+        foreach (var (key, value) in overrides ?? new Dictionary<string, string?>())
+        {
+            values[key] = value;
+        }
+
+        return values;
     }
 
     public WebApplicationFactory<Program> Factory { get; }
