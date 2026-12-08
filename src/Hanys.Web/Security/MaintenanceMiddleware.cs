@@ -78,12 +78,12 @@ internal sealed class MaintenanceMiddleware(RequestDelegate next, MaintenanceSta
             <meta name="robots" content="noindex" />
             <title>Down for maintenance — Hanys</title>
             <style>
-            body { margin: 0; min-height: 100vh; display: grid; place-items: center; font-family: system-ui, sans-serif; background: #f6f7f4; color: #17211e; }
-            main { max-width: 460px; margin: 24px; padding: 36px; border: 1px solid #dfe3dc; border-radius: 12px; background: #fff; }
-            span { color: #2f6b58; font: 500 11px/1.4 ui-monospace, monospace; letter-spacing: 1.2px; text-transform: uppercase; }
+            body { margin: 0; min-height: 100vh; display: grid; place-items: center; font-family: "JetBrains Mono", "Cascadia Code", Consolas, monospace; background: #f2eee3; color: #22201b; }
+            main { max-width: 460px; margin: 24px; padding: 36px; border: 1px solid #22201b; border-radius: 2px; background: #fbf9f3; box-shadow: 5px 5px 0 #22201b; }
+            span { color: #207c57; font: 500 11px/1.4 ui-monospace, monospace; letter-spacing: 1.2px; text-transform: uppercase; }
             h1 { margin: 14px 0 10px; font-size: 26px; letter-spacing: -.6px; }
-            p { margin: 0; color: #5b6762; line-height: 1.6; }
-            @media (prefers-color-scheme: dark) { body { background: #111614; color: #eef3ef; } main { background: #18201d; border-color: #2a3430; } p { color: #a7b3ad; } span { color: #8fd3b8; } }
+            p { margin: 0; color: #6b6555; line-height: 1.6; }
+            @media (prefers-color-scheme: dark) { body { background: #0e1016; color: #e9e4d4; } main { background: #151821; border-color: #2c3142; box-shadow: 5px 5px 0 #05060a; } p { color: #9b98aa; } span { color: #8ce2b3; } }
             </style>
             </head>
             <body>
