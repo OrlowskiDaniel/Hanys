@@ -1,0 +1,87 @@
+# Formatting and code-analysis rules for the whole repository.
+# Checked in CI by `dotnet format --verify-no-changes` and by building with -warnaserror.
+root = true
+
+[*]
+indent_style = space
+insert_final_newline = true
+trim_trailing_whitespace = true
+charset = utf-8
+# end_of_line is left to Git (core.autocrlf), so checkouts on Windows and Linux both pass.
+
+[*.{csproj,props,targets,slnx,xml,json,yml,yaml}]
+indent_size = 2
+
+[*.md]
+trim_trailing_whitespace = false
+
+[*.cs]
+indent_size = 4
+
+# --- Layout ---------------------------------------------------------------
+csharp_new_line_before_open_brace = all
+csharp_new_line_before_else = true
+csharp_new_line_before_catch = true
+csharp_new_line_before_finally = true
+csharp_indent_case_contents = true
+csharp_indent_switch_labels = true
+csharp_space_after_cast = false
+csharp_space_after_keywords_in_control_flow_statements = true
+csharp_preserve_single_line_statements = true
+csharp_preserve_single_line_blocks = true
+# Short object initializers such as `new() { Slug = "app", Name = "App" }` may stay on one line.
+csharp_new_line_before_members_in_object_initializers = false
+csharp_new_line_before_members_in_anonymous_types = false
+
+# --- Style (reported as suggestions in the IDE; the build only fails on warnings) ---
+csharp_style_namespace_declarations = file_scoped:warning
+csharp_style_var_for_built_in_types = true:suggestion
+csharp_style_var_when_type_is_apparent = true:suggestion
+csharp_style_var_elsewhere = true:suggestion
+csharp_prefer_braces = true:suggestion
+csharp_style_expression_bodied_methods = when_on_single_line:suggestion
+csharp_style_expression_bodied_properties = true:suggestion
+dotnet_style_qualification_for_field = false:suggestion
+dotnet_style_qualification_for_property = false:suggestion
+dotnet_style_qualification_for_method = false:suggestion
+dotnet_style_readonly_field = true:warning
+dotnet_style_predefined_type_for_locals_parameters_members = true:suggestion
+
+# Private fields are _camelCase.
+dotnet_naming_rule.private_fields_underscore.symbols = private_fields
+dotnet_naming_rule.private_fields_underscore.style = underscore_camel
+dotnet_naming_rule.private_fields_underscore.severity = suggestion
+dotnet_naming_symbols.private_fields.applicable_kinds = field
+dotnet_naming_symbols.private_fields.applicable_accessibilities = private
+dotnet_naming_style.underscore_camel.required_prefix = _
+dotnet_naming_style.underscore_camel.capitalization = camel_case
+
+# --- Code analysis (AnalysisLevel = latest-recommended, see Directory.Build.props) ---
+# Result<T>.Success/Failure are the point of the type: static members on a generic type are intended.
+dotnet_diagnostic.CA1000.severity = none
+# `Error`, `Resume` and `Get` clash only with Visual Basic keywords; this is a C#-only codebase.
+dotnet_diagnostic.CA1716.severity = none
+# Source-generated [LoggerMessage] is used on hot paths. The few remaining plain Log* calls run
+# once at start-up or once per hour (see docs/testing.md, "Performance review").
+dotnet_diagnostic.CA1848.severity = suggestion
+dotnet_diagnostic.CA1873.severity = suggestion
+
+# EF Core migrations are generated: don't analyze or reformat them.
+[src/Hanys.Infrastructure/Persistence/Migrations/*.cs]
+generated_code = true
+dotnet_analyzer_diagnostic.severity = none
+
+[tests/**.cs]
+# Test names read as sentences: Create_rejects_overlong_name.
+dotnet_diagnostic.CA1707.severity = none
+# xUnit disposes fixtures through IAsyncLifetime, which the analyzer doesn't know about.
+dotnet_diagnostic.CA1001.severity = none
+# xUnit's collection definitions are called *Collection by convention.
+dotnet_diagnostic.CA1711.severity = none
+# Readability over micro-optimizations in test code.
+dotnet_diagnostic.CA1822.severity = none
+dotnet_diagnostic.CA1859.severity = none
+dotnet_diagnostic.CA1861.severity = none
+dotnet_diagnostic.CA2201.severity = none
+# Test doubles may skip the base Dispose on purpose (see StubPrometheusHandler).
+dotnet_diagnostic.CA2215.severity = none

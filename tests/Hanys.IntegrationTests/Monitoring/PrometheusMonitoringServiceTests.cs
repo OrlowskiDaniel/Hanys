@@ -101,6 +101,24 @@ public sealed class PrometheusMonitoringServiceTests
     // ---- Normalization edge cases ----------------------------------------------------------
 
     [Fact]
+    public async Task NaN_and_infinite_samples_leave_a_gap_instead_of_failing_the_snapshot()
+    {
+        var (services, monitoring) = MonitoringServiceFactory.Create(StubPrometheusHandler.Returning(Vector(
+            ("instance:node_cpu_utilisation:ratio", Node, "NaN"),
+            ("instance:node_memory_used:bytes", Node, "1000"),
+            ("instance:node_memory_total:bytes", Node, "+Inf"),
+            ("instance:node_uptime:seconds", Node, "-Inf"))));
+        await using var _ = services;
+
+        var result = await monitoring.GetHostMetricsAsync();
+
+        var host = Assert.Single(result.Value);
+        Assert.Null(host.CpuUsage);
+        Assert.Null(host.Memory);
+        Assert.Null(host.Uptime);
+    }
+
+    [Fact]
     public async Task Stopped_containers_are_reported_without_resource_values()
     {
         var (services, monitoring) = MonitoringServiceFactory.Create(StubPrometheusHandler.Returning(Vector(

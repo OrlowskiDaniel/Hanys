@@ -34,6 +34,29 @@ public sealed class RepositoryTests(PostgresFixture postgres) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Service_nodes_can_be_added_found_by_slug_and_removed()
+    {
+        var node = TestData.Node("gateway");
+        var (repository, unitOfWork) = Resolve<IServiceNodeRepository>();
+        Assert.False(await repository.SlugExistsAsync(node.Slug));
+        repository.Add(node);
+        await unitOfWork.SaveChangesAsync();
+
+        var (reader, readerUnitOfWork) = Resolve<IServiceNodeRepository>();
+        Assert.True(await reader.SlugExistsAsync(node.Slug));
+        Assert.Equal(node.Id, await reader.FindIdBySlugAsync(node.Slug));
+        var loaded = await reader.GetBySlugAsync(node.Slug);
+        Assert.NotNull(loaded);
+
+        reader.Remove(loaded);
+        await readerUnitOfWork.SaveChangesAsync();
+
+        var (verifier, _) = Resolve<IServiceNodeRepository>();
+        Assert.False(await verifier.SlugExistsAsync(node.Slug));
+        Assert.Null(await verifier.FindIdBySlugAsync(node.Slug));
+    }
+
+    [Fact]
     public async Task Projects_can_be_added_found_updated_and_removed()
     {
         var project = TestData.Project();

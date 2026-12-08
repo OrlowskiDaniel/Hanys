@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using Hanys.Application.Features.GitHubSync;
 using Hanys.Application.Interfaces.Persistence;
@@ -323,8 +324,8 @@ public sealed class GitHubSyncTests(PostgresFixture postgres) : IAsyncLifetime
         private static HttpResponseMessage WithLimit(HttpResponseMessage response, int remaining)
         {
             response.Headers.Add("x-ratelimit-limit", "5000");
-            response.Headers.Add("x-ratelimit-remaining", remaining.ToString());
-            response.Headers.Add("x-ratelimit-reset", new DateTimeOffset(2026, 12, 1, 13, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds().ToString());
+            response.Headers.Add("x-ratelimit-remaining", remaining.ToString(CultureInfo.InvariantCulture));
+            response.Headers.Add("x-ratelimit-reset", new DateTimeOffset(2026, 12, 1, 13, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture));
             response.Headers.Add("x-ratelimit-resource", "core");
             return response;
         }

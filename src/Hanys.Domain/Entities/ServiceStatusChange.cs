@@ -35,11 +35,11 @@ public sealed class ServiceStatusChange
 
     internal static ServiceStatusChange Create(
         Guid serviceNodeId, ServiceStatus from, ServiceStatus to, DateTimeOffset changedAtUtc, string? reason) => new()
-    {
-        ServiceNodeId = Guard.NotEmpty(serviceNodeId, "Service node id"),
-        FromStatus = from,
-        ToStatus = to,
-        ChangedAtUtc = Guard.Utc(changedAtUtc, nameof(changedAtUtc)),
-        Reason = Guard.OptionalText(reason, ReasonMaxLength, "Status change reason")
-    };
+        {
+            ServiceNodeId = Guard.NotEmpty(serviceNodeId, "Service node id"),
+            FromStatus = from,
+            ToStatus = to,
+            ChangedAtUtc = Guard.Utc(changedAtUtc, nameof(changedAtUtc)),
+            Reason = Guard.OptionalText(reason, ReasonMaxLength, "Status change reason")
+        };
 }

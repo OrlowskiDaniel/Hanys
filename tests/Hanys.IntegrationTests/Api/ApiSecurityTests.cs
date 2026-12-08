@@ -320,7 +320,7 @@ public sealed class ApiUnhandledErrorTests
         var raw = await response.Content.ReadAsStringAsync();
 
         Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
-        var problem = JsonDocument.Parse(raw).RootElement;
+        var problem = JsonElement.Parse(raw);
         Assert.Equal("internal_error", problem.GetProperty("code").GetString());
         Assert.Equal("An unexpected error occurred.", problem.GetProperty("title").GetString());
         Assert.False(problem.TryGetProperty("detail", out _));

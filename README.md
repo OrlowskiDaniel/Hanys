@@ -239,6 +239,8 @@ dotnet build .\hanys.slnx
 dotnet test .\hanys.slnx
 ```
 
+Integration tests start PostgreSQL and Prometheus containers, so Docker must be running. Test layout, architecture rules, code analysis, formatting and coverage (`./scripts/test-coverage.ps1`) are described in [`docs/testing.md`](docs/testing.md).
+
 The Blazor portfolio is available at `/`, with About, Skills, Projects, and Contact pages. Its responsive navigation includes a dark/light theme toggle that follows the system preference by default and remembers the selection in browser storage. The UI currently uses project/roadmap content; live homelab metrics and contact forms are not connected yet.
 
 The ASP.NET Core host loads `appsettings.json`, the environment-specific `appsettings.{Environment}.json`, environment variables, and command-line arguments using the standard .NET configuration providers. Environment variables use double underscores for nested settings, for example `Logging__LogLevel__Default=Debug`. Do not put secrets in committed settings files.
