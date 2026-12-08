@@ -46,7 +46,9 @@ internal sealed class ServiceCheckHttpClients(IOptionsMonitor<ServiceCheckOption
             AutomaticDecompression = DecompressionMethods.None,
             PooledConnectionLifetime = TimeSpan.FromMinutes(5),
             SslOptions = service.AllowInvalidCertificate
+#pragma warning disable CA5359 // Opt-in per service, only for self-signed internal services you control.
                 ? new SslClientAuthenticationOptions { RemoteCertificateValidationCallback = (_, _, _, _) => true }
+#pragma warning restore CA5359
                 : new SslClientAuthenticationOptions()
         });
 
