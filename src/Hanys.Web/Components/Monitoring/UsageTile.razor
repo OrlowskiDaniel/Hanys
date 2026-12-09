@@ -1,0 +1,34 @@
+@* One utilisation figure (CPU, memory, disk) with a meter coloured by threshold. *@
+
+<article class="content-card usage-tile usage-@Level">
+    <span class="card-kicker">@Label</span>
+    <strong class="usage-value">@MonitoringFormat.Percent(Percent)</strong>
+    <div class="usage-meter" role="meter" aria-label="@Label" aria-valuemin="0" aria-valuemax="100"
+         aria-valuenow="@(Percent?.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture))">
+        <span style="width: @MonitoringFormat.Width(Percent)"></span>
+    </div>
+    <span class="usage-detail">@Detail</span>
+</article>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+
+    /// <summary>0-100; null shows "—" (not reported yet).</summary>
+    [Parameter] public double? Percent { get; set; }
+
+    [Parameter] public string? Detail { get; set; }
+
+    /// <summary>From this percentage the tile turns amber.</summary>
+    [Parameter] public double WarnAt { get; set; } = 70;
+
+    /// <summary>From this percentage the tile turns red.</summary>
+    [Parameter] public double CriticalAt { get; set; } = 90;
+
+    private string Level => Percent switch
+    {
+        null => "unknown",
+        { } p when p >= CriticalAt => "critical",
+        { } p when p >= WarnAt => "warning",
+        _ => "ok"
+    };
+}

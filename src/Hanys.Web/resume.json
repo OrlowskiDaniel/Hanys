@@ -1,0 +1,36 @@
+{
+  "Resume": {
+    "Name": "Daniel Orłowski",
+    "Headline": "Software development student (MBO level 4)",
+    "Email": "daniel.d.orlowski@gmail.com",
+    "Location": null,
+    "Summary": "Software development student (MBO level 4) with internship experience at Rouse2Action and several hands-on projects in team and school settings. I work with Java, PHP/Laravel, C# and JavaScript/React, and have experience building standalone applications and APIs and applying AI/LLMs in practical tools. For my third-year internship I'm looking for a place where I help build real software for real users.",
+    "Links": [
+      { "Label": "GitHub", "Url": "https://github.com/OrlowskiDaniel" }
+    ],
+    "Skills": [
+      { "Category": "Programming", "Items": [ "Java", "PHP / Laravel", "C# / .NET", "JavaScript / React", "Python" ] },
+      { "Category": "Tools", "Items": [ "Git / GitHub" ] }
+    ],
+    "Experience": [
+      {
+        "Title": "Software Developer (internship)",
+        "Organization": "Rouse2Action",
+        "Start": "2025-08-01",
+        "End": "2026-01-01",
+        "Summary": "As the only developer in the organization, I worked on a new version of the company website (PHP, Supabase, a first look at Next.js) and improved the company's file organization. Working directly with the product owner strongly developed my communication and organizational skills within a small company.",
+        "Highlights": []
+      }
+    ],
+    "Education": [
+      { "Institution": "ROC Nijmegen", "Qualification": "Software Developer, MBO level 4", "StartYear": 2024, "EndYear": 2028, "Completed": false },
+      { "Institution": "ROC Nijmegen", "Qualification": "Cook, MBO level 2", "StartYear": 2022, "EndYear": 2024, "Completed": true },
+      { "Institution": "Het Hooghuis Zuidwest", "Qualification": "VMBO Basic, Hospitality", "StartYear": 2020, "EndYear": 2022, "Completed": true }
+    ],
+    "Languages": [
+      { "Name": "Polish", "Level": "Fluent" },
+      { "Name": "Dutch", "Level": "B1" },
+      { "Name": "English", "Level": "B1–A2" }
+    ]
+  }
+}

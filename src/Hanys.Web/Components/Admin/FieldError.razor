@@ -1,0 +1,14 @@
+@if (Errors?.TryGetValue(Field, out var messages) == true)
+{
+    @foreach (var message in messages)
+    {
+        <small class="field-error" role="alert">@message</small>
+    }
+}
+
+@code {
+    [Parameter] public IReadOnlyDictionary<string, string[]>? Errors { get; set; }
+
+    /// <summary>The camelCase field name the application layer reports, e.g. <c>repositoryUrl</c>.</summary>
+    [Parameter, EditorRequired] public string Field { get; set; } = "";
+}

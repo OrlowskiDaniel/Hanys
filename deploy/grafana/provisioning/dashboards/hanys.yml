@@ -1,0 +1,14 @@
+# Loads every dashboard JSON in deploy/grafana/dashboards into the "Hanys" folder.
+# The files are the source of truth: UI edits can't be saved over them. To change a
+# dashboard, edit it in the UI, export the JSON, and replace the file.
+apiVersion: 1
+
+providers:
+  - name: hanys
+    folder: Hanys
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 30
+    options:
+      path: /etc/grafana/dashboards

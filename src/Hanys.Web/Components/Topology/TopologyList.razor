@@ -1,0 +1,56 @@
+@using Hanys.Contracts.Responses
+
+@*
+    The same topology as an indented list, for narrow screens and screen readers: a sideways-
+    scrolling diagram would hide most nodes on a phone. Same selection, statuses and dependencies.
+*@
+<ul class="topo-list" aria-label="Homelab topology">
+    @foreach (var root in Children(null))
+    {
+        @Item(root)
+    }
+</ul>
+
+@code {
+    [Parameter, EditorRequired] public TopologyResponse Topology { get; set; } = null!;
+
+    [Parameter] public string? Selected { get; set; }
+
+    [Parameter] public EventCallback<string> OnSelect { get; set; }
+
+    private IEnumerable<TopologyNodeResponse> Children(string? parent) => Topology.Nodes
+        .Where(node => parent is null
+            ? node.ParentSlug is null || Topology.Nodes.All(other => other.Slug != node.ParentSlug)
+            : node.ParentSlug == parent)
+        .OrderBy(node => node.Kind == "Host" ? 0 : 1).ThenBy(node => node.Name, StringComparer.OrdinalIgnoreCase);
+
+    private IEnumerable<string> DependsOn(string slug) => Topology.Dependencies.Where(d => d.From == slug)
+        .Select(d => Topology.Nodes.FirstOrDefault(n => n.Slug == d.To)?.Name ?? d.To);
+
+    private RenderFragment Item(TopologyNodeResponse node) => __builder =>
+    {
+        var children = Children(node.Slug).ToList();
+        var dependsOn = DependsOn(node.Slug).ToList();
+        <li>
+            <button type="button" class="topo-list-item status-@node.Status.ToLowerInvariant() @(node.Slug == Selected ? "is-selected" : null)"
+                    aria-pressed="@(node.Slug == Selected ? "true" : "false")" @onclick="() => OnSelect.InvokeAsync(node.Slug)">
+                <i class="topo-dot-inline status-@node.Status.ToLowerInvariant()" aria-hidden="true"></i>
+                <span class="topo-list-name">@node.Name</span>
+                <span class="topo-list-meta">@node.Kind · @TopologyDiagram.StatusText(node.Status)</span>
+                @if (dependsOn.Count > 0)
+                {
+                    <span class="topo-list-deps">depends on @string.Join(", ", dependsOn)</span>
+                }
+            </button>
+            @if (children.Count > 0)
+            {
+                <ul>
+                    @foreach (var child in children)
+                    {
+                        @Item(child)
+                    }
+                </ul>
+            }
+        </li>
+    };
+}

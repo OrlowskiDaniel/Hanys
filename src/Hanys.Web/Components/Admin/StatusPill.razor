@@ -1,0 +1,14 @@
+<span class="status-pill status-@Tone">@Text</span>
+
+@code {
+    /// <summary>Healthy, Degraded, Unhealthy, Unavailable, Starting, Unknown, Running... anything; the tone follows the word.</summary>
+    [Parameter, EditorRequired] public string Text { get; set; } = "";
+
+    private string Tone => Text.ToLowerInvariant() switch
+    {
+        "healthy" or "succeeded" or "idle" or "on" or "running" => "good",
+        "degraded" or "partial" or "starting" or "disabled" or "notconfigured" or "restarting" or "paused" or "created" => "warn",
+        "unhealthy" or "unavailable" or "failed" or "exited" or "dead" or "missing" => "bad",
+        _ => "neutral"
+    };
+}

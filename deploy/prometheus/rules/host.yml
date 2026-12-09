@@ -1,0 +1,75 @@
+# Recording rules for host metrics from Node Exporter.
+#
+# These are the canonical definitions of "CPU / memory / disk / uptime" for Hanys. The .NET
+# monitoring client (Phase 4) queries these series instead of repeating the PromQL, so the
+# dashboard, Grafana and the API all agree. Ratios are 0-1 (Prometheus convention); the
+# application converts them to percentages.
+#
+# Validate and unit-test (from deploy/):
+#   docker compose run --rm --no-deps --entrypoint promtool prometheus check rules /etc/prometheus/rules/host.yml
+#   docker run --rm -v ./prometheus:/work -w /work/tests --entrypoint promtool prom/prometheus:v3.16.0 test rules host.test.yml
+
+groups:
+  - name: host
+    rules:
+      # Share of CPU time not spent idle, averaged over all cores. The 1m window holds four
+      # 15s scrapes, enough for a stable rate without hiding short spikes.
+      - record: instance:node_cpu_utilisation:ratio
+        expr: |
+          1 - avg without (cpu, mode) (
+            rate(node_cpu_seconds_total{job="node", mode="idle"}[1m])
+          )
+
+      # MemAvailable is the kernel's estimate of memory usable without swapping. It counts
+      # reclaimable page cache as free, which is what "used memory" should mean to a reader.
+      - record: instance:node_memory_used:bytes
+        expr: |
+          node_memory_MemTotal_bytes{job="node"} - node_memory_MemAvailable_bytes{job="node"}
+      - record: instance:node_memory_total:bytes
+        expr: node_memory_MemTotal_bytes{job="node"}
+      - record: instance:node_memory_utilisation:ratio
+        expr: |
+          instance:node_memory_used:bytes / instance:node_memory_total:bytes
+
+      # The primary disk. On a Linux host that is "/". Under Docker Desktop "/" is an overlay that
+      # Node Exporter ignores, so fall back to the virtual disk that holds Docker's data.
+      # `or on (job, instance)` is a coalesce: the fallback is used only for instances that have
+      # no "/" series. A plain `or` would return both, because their mountpoint labels differ.
+      # "Used" is size minus space available to unprivileged users, matching what `df` reports
+      # as unavailable (it includes blocks reserved for root).
+      - record: instance:node_disk_primary_total:bytes
+        expr: |
+          node_filesystem_size_bytes{job="node", mountpoint="/"}
+            or on (job, instance)
+          node_filesystem_size_bytes{job="node", mountpoint="/mnt/docker-desktop-disk"}
+      - record: instance:node_disk_primary_used:bytes
+        expr: |
+          (
+            node_filesystem_size_bytes{job="node", mountpoint="/"}
+              - node_filesystem_avail_bytes{job="node", mountpoint="/"}
+          )
+            or on (job, instance)
+          (
+            node_filesystem_size_bytes{job="node", mountpoint="/mnt/docker-desktop-disk"}
+              - node_filesystem_avail_bytes{job="node", mountpoint="/mnt/docker-desktop-disk"}
+          )
+      - record: instance:node_disk_primary_utilisation:ratio
+        expr: |
+          instance:node_disk_primary_used:bytes / instance:node_disk_primary_total:bytes
+
+      # Every real, writable filesystem, one series per mount point (for example "/", "/boot" and
+      # a media disk). Disk alerts use this, so every disk is covered, not just the primary one.
+      # Only ext2-4, xfs and btrfs: tmpfs, overlay, Docker Desktop's Windows drives (9p) and
+      # read-only mounts are left out. Under Docker Desktop the same disk shows up at several
+      # mount points; on a normal Linux host each disk is mounted once.
+      - record: instance:node_filesystem_utilisation:ratio
+        expr: |
+          (
+            1 - node_filesystem_avail_bytes{job="node", fstype=~"ext[234]|xfs|btrfs"}
+              / node_filesystem_size_bytes{job="node", fstype=~"ext[234]|xfs|btrfs"}
+          )
+          unless on (job, instance, device, mountpoint)
+          (node_filesystem_readonly{job="node"} == 1)
+
+      - record: instance:node_uptime:seconds
+        expr: time() - node_boot_time_seconds{job="node"}

@@ -1,0 +1,218 @@
+@using System.Globalization
+@using Hanys.Application.Features.Metrics
+@using Hanys.Contracts.Requests
+@using Hanys.Contracts.Responses
+@using Hanys.Domain.ValueObjects
+@implements IAsyncDisposable
+@* Not IMetricQueries directly: in Blazor Server a scoped service lives as long as the browser
+   tab, which would hold one DbContext open for hours and let the timer and a click use it at
+   the same time. A fresh scope per load avoids both. *@
+@inject IServiceScopeFactory ScopeFactory
+@inject TimeProvider Time
+
+<div class="content-card history-card">
+    <div class="dash-card-heading">
+        <div><span class="card-kicker">HISTORY</span><h2>Performance over time</h2></div>
+        <div class="range-picker" role="group" aria-label="Time range">
+            @foreach (var range in Ranges)
+            {
+                <button type="button" class="@(range == _range ? "is-active" : null)" aria-pressed="@(range == _range ? "true" : "false")"
+                        @onclick="() => SelectRangeAsync(range)">@RangeLabel(range)</button>
+            }
+        </div>
+    </div>
+
+    @switch (_state)
+    {
+        case LoadState.Loading:
+            <div class="history-placeholder" role="status"><span class="loading-spinner" aria-hidden="true"></span> Loading history…</div>
+            break;
+        case LoadState.Failed:
+            <div class="history-placeholder is-error" role="alert">History is unavailable right now. Live values above are unaffected.</div>
+            break;
+        case LoadState.Loaded when _points.Count < 2:
+            <div class="history-placeholder">Not enough history yet. A point is stored every minute, so check back shortly.</div>
+            break;
+        case LoadState.Loaded:
+            @* The SVG holds only lines, so it can stretch to any width. The axis labels are HTML,
+               so they stay readable on a phone instead of shrinking and distorting with the drawing. *@
+            <div class="history-plot">
+                <div class="history-y-axis" aria-hidden="true">
+                    @foreach (var tick in Ticks)
+                    {
+                        <span style="top: @Pct(Y(tick) / Height)">@tick%</span>
+                    }
+                </div>
+                <svg class="history-chart" viewBox="0 0 @Width @Height" preserveAspectRatio="none" role="img" aria-label="@AriaSummary">
+                    @foreach (var tick in Ticks)
+                    {
+                        <line class="grid" x1="0" x2="@Width" y1="@Y(tick)" y2="@Y(tick)" />
+                    }
+                    <polyline class="series-cpu" points="@Line(p => p.CpuUsagePercent)" />
+                    <polyline class="series-memory" points="@Line(p => p.Memory.UsedPercent)" />
+                    <polyline class="series-disk" points="@Line(p => p.Disk.UsedPercent)" />
+                </svg>
+                <div class="history-x-axis" aria-hidden="true"><span>@AxisLabel(_range)</span><span>now</span></div>
+            </div>
+            <div class="history-legend">
+                <span class="legend-cpu">CPU <strong>@MonitoringFormat.Percent(_points[^1].CpuUsagePercent)</strong></span>
+                <span class="legend-memory">Memory <strong>@MonitoringFormat.Percent(_points[^1].Memory.UsedPercent)</strong></span>
+                <span class="legend-disk">Disk <strong>@MonitoringFormat.Percent(_points[^1].Disk.UsedPercent)</strong></span>
+            </div>
+            break;
+    }
+</div>
+
+@code {
+    private const double Width = 720, Height = 200, Top = 6, Bottom = 6;
+
+    private static readonly int[] Ticks = [0, 25, 50, 75, 100];
+
+    /// <summary>More points than pixels only costs bandwidth; a day at 1/min is averaged down to this.</summary>
+    internal const int MaxPoints = 240;
+
+    // Note for ARIA attributes: Blazor renders a bool attribute value as an HTML boolean attribute
+    // (present-but-empty, or omitted). aria-pressed needs the strings "true"/"false", hence the ternary above.
+    private static readonly TimeSpan[] Ranges = [TimeSpan.FromHours(1), TimeSpan.FromHours(6), TimeSpan.FromHours(24)];
+
+    private enum LoadState { Loading, Loaded, Failed }
+
+    private LoadState _state = LoadState.Loading;
+    private int _loadVersion;
+    private TimeSpan _range = Ranges[0];
+    private IReadOnlyList<MetricSnapshotResponse> _points = [];
+    private PeriodicTimer? _refresh;
+    private CancellationTokenSource? _stop;
+
+    /// <summary>The host's display name, e.g. "docker-host".</summary>
+    [Parameter, EditorRequired] public string Host { get; set; } = "";
+
+    /// <summary>How often to reload. History gains a point per minute, so more often is pointless.</summary>
+    [Parameter] public TimeSpan RefreshInterval { get; set; } = TimeSpan.FromMinutes(1);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // Only once interactive: no database query while prerendering, and none twice.
+        if (!firstRender)
+        {
+            return;
+        }
+
+        await LoadAsync();
+        _stop = new CancellationTokenSource();
+        _refresh = new PeriodicTimer(RefreshInterval, Time);
+        _ = RefreshLoopAsync(_stop.Token);
+    }
+
+    private async Task RefreshLoopAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (await _refresh!.WaitForNextTickAsync(cancellationToken))
+            {
+                await InvokeAsync(LoadAsync);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Component disposed (page left or circuit closed).
+        }
+    }
+
+    private async Task SelectRangeAsync(TimeSpan range)
+    {
+        _range = range;
+        _state = LoadState.Loading;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        if (!Slug.TryCreateFromName(Host, out var slug))
+        {
+            _state = LoadState.Failed;
+            StateHasChanged();
+            return;
+        }
+
+        // If the range changes while this load is in flight, its result is out of date: drop it.
+        var version = ++_loadVersion;
+        var range = _range;
+        LoadState state;
+        IReadOnlyList<MetricSnapshotResponse> points = [];
+        try
+        {
+            await using var scope = ScopeFactory.CreateAsyncScope();
+            var metrics = scope.ServiceProvider.GetRequiredService<IMetricQueries>();
+            var now = Time.GetUtcNow();
+            var result = await metrics.GetHistoryAsync(slug.Value, new MetricHistoryRequest(now - range, now));
+            points = result.IsSuccess ? Downsample(result.Value.Points, MaxPoints) : [];
+            state = result.IsSuccess ? LoadState.Loaded : LoadState.Failed;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            // Typically the database being unreachable. The chart says so; the page stays up.
+            state = LoadState.Failed;
+        }
+
+        if (version != _loadVersion)
+        {
+            return;
+        }
+
+        _points = points;
+        _state = state;
+        StateHasChanged();
+    }
+
+    /// <summary>Averages consecutive points into at most <paramref name="max"/> buckets.</summary>
+    internal static IReadOnlyList<MetricSnapshotResponse> Downsample(IReadOnlyList<MetricSnapshotResponse> points, int max)
+    {
+        if (points.Count <= max)
+        {
+            return points;
+        }
+
+        var size = (int)Math.Ceiling(points.Count / (double)max);
+        return points.Chunk(size).Select(bucket => bucket[^1] with
+        {
+            CpuUsagePercent = bucket.Average(p => p.CpuUsagePercent),
+            Memory = bucket[^1].Memory with { UsedPercent = bucket.Average(p => p.Memory.UsedPercent) },
+            Disk = bucket[^1].Disk with { UsedPercent = bucket.Average(p => p.Disk.UsedPercent) },
+        }).ToList();
+    }
+
+    private string Line(Func<MetricSnapshotResponse, double> value)
+    {
+        var now = Time.GetUtcNow();
+        var start = now - _range;
+        return string.Join(" ", _points.Select(point =>
+        {
+            var x = Width * Math.Clamp((point.RecordedAtUtc - start) / _range, 0, 1);
+            return $"{x.ToString("0.#", CultureInfo.InvariantCulture)},{Y(value(point)).ToString("0.#", CultureInfo.InvariantCulture)}";
+        }));
+    }
+
+    private static double Y(double percent) => Top + (Height - Top - Bottom) * (1 - Math.Clamp(percent, 0, 100) / 100);
+
+    private static string Pct(double fraction) => (fraction * 100).ToString("0.##", CultureInfo.InvariantCulture) + "%";
+
+    private string AriaSummary =>
+        $"CPU, memory and disk usage over the last {RangeLabel(_range)}. Average CPU {MonitoringFormat.Percent(_points.Average(p => p.CpuUsagePercent))}, " +
+        $"peak {MonitoringFormat.Percent(_points.Max(p => p.CpuUsagePercent))}; memory now {MonitoringFormat.Percent(_points[^1].Memory.UsedPercent)}.";
+
+    private static string RangeLabel(TimeSpan range) => range.TotalHours < 2 ? "1h" : $"{range.TotalHours:0}h";
+
+    private static string AxisLabel(TimeSpan range) => range.TotalHours < 2 ? "−60 min" : $"−{range.TotalHours:0} h";
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_stop is not null)
+        {
+            await _stop.CancelAsync();
+            _stop.Dispose();
+        }
+
+        _refresh?.Dispose();
+    }
+}

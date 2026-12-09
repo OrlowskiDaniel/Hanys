@@ -19,25 +19,139 @@ services:
       retries: 5
 
   prometheus:
-    image: prom/prometheus:latest
+    # Pinned for reproducible deployments. Upgrade deliberately and re-run deploy/prometheus/verify.ps1.
+    image: prom/prometheus:v3.16.0
     container_name: hanys-prometheus
     restart: unless-stopped
+    # Overriding the command replaces the image defaults, so config and storage paths are repeated here.
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      # Whichever limit is reached first wins: old blocks are dropped by age or to stay under the size cap.
+      - --storage.tsdb.retention.time=${PROMETHEUS_RETENTION_TIME:-30d}
+      - --storage.tsdb.retention.size=${PROMETHEUS_RETENTION_SIZE:-5GB}
     ports:
       - "127.0.0.1:9090:9090"
     volumes:
       - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/rules:/etc/prometheus/rules:ro
+      - ./prometheus/targets:/etc/prometheus/targets:ro
       - prometheus_data:/prometheus
-    depends_on:
-      - postgres
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:9090/-/ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+  node-exporter:
+    # Host metrics: CPU, memory, filesystems, uptime. Pinned; see deploy/prometheus/verify.ps1 after upgrades.
+    image: prom/node-exporter:v1.12.1
+    container_name: hanys-node-exporter
+    restart: unless-stopped
+    command:
+      # Read /proc, /sys and filesystems from the host mount below instead of the container's own.
+      - --path.rootfs=/host
+      # Hardware a homelab practically never has. Disabled so they don't show up as failed
+      # collectors. Others that may fail (zfs, mdadm, bonding, dmi, rapl) stay on because
+      # real homelab hardware may support them.
+      - --no-collector.infiniband
+      - --no-collector.tapestats
+      - --no-collector.bcachefs
+      - --no-collector.ipvs
+    # See host processes, so process and CPU statistics describe the host rather than this container.
+    pid: host
+    volumes:
+      # Read-only view of the host. On a Linux host set NODE_EXPORTER_ROOTFS_MOUNT_OPTIONS=ro,rslave
+      # so filesystems mounted after start-up are picked up. Docker Desktop doesn't support rslave.
+      - /:/host:${NODE_EXPORTER_ROOTFS_MOUNT_OPTIONS:-ro}
+    # Not published to the host: only Prometheus reaches it, over the Compose network.
+    expose:
+      - "9100"
+    # Least privilege. It only reads files and serves HTTP as the unprivileged 'nobody' user.
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      # The small landing page, not /metrics: --spider hangs up after the headers, which would
+      # cut off the large metrics response and log a "broken pipe" error on every check.
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:9100/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+  cadvisor:
+    # Per-container CPU, memory and network metrics. Pinned; re-run deploy/prometheus/verify.ps1 after upgrades.
+    image: ghcr.io/google/cadvisor:v0.60.6
+    container_name: hanys-cadvisor
+    restart: unless-stopped
+    command:
+      # Only Docker containers (plus the root cgroup), not every systemd slice on the host.
+      - --docker_only=true
+      # Collect as often as Prometheus scrapes. The 1s default costs CPU for data nobody reads.
+      - --housekeeping_interval=15s
+      # Only what the dashboard needs. Per-container disk usage walks every container's
+      # filesystem and is expensive, so it stays off.
+      - --enable_metrics=cpu,memory,network,oom_event
+      # Docker labels become Prometheus labels only when allow-listed, to keep series counts down.
+      - --store_container_labels=false
+      - --whitelisted_container_labels=com.docker.compose.project,com.docker.compose.service
+    volumes:
+      # cgroup statistics and container metadata.
+      - /:/rootfs:ro
+      - /sys:/sys:ro
+      - /var/lib/docker:/var/lib/docker:ro
+      # Container names, images and health come from the Docker and containerd APIs. Only these
+      # two sockets are mounted, not all of /var/run as upstream suggests.
+      # SECURITY: ":ro" stops the socket file being replaced, NOT API calls through it. Either
+      # socket is root-equivalent on the host. That's why cAdvisor is never published on a port,
+      # and why the public web app must never get these sockets.
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /run/containerd/containerd.sock:/run/containerd/containerd.sock:ro
+    devices:
+      # Kernel log, used to detect out-of-memory kills.
+      - /dev/kmsg
+    # Not published to the host: only Prometheus reaches it, over the Compose network.
+    expose:
+      - "8080"
+    security_opt:
+      - no-new-privileges:true
 
   grafana:
-    image: grafana/grafana:latest
+    # Internal dashboards only; never exposed publicly. Pinned for reproducible deployments.
+    image: grafana/grafana:13.3.1
     container_name: hanys-grafana
     restart: unless-stopped
+    environment:
+      # Only used when Grafana creates its database (first start on an empty volume).
+      # Changing it later has no effect; change the password in the UI instead.
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      # No phoning home from a homelab.
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      # Open straight onto the provisioned infrastructure dashboard.
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/infrastructure.json
     ports:
-      - "127.0.0.1:3001:3000"
+      # 3002, not 3001: Uptime Kuma conventionally uses 3001, and Homepage uses 3000.
+      - "127.0.0.1:3002:3000"
     volumes:
       - grafana_data:/var/lib/grafana
+      # Data source and dashboards as code (deploy/grafana). Read-only: the files are the source of truth.
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/etc/grafana/dashboards:ro
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:3000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
 
 volumes:
   postgres_data:

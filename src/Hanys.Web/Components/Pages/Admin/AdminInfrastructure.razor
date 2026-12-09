@@ -1,0 +1,141 @@
+@page "/admin/infrastructure"
+@using Hanys.Application.Features.Management
+@using Hanys.Application.Interfaces.Management
+@using Hanys.Web.Components.Admin
+@inherits AdminComponentBase
+@inject TimeProvider Time
+
+<PageTitle>Infrastructure — Admin — Hanys</PageTitle>
+
+<AdminNav Title="Infrastructure" />
+
+@if (UnexpectedError is not null)
+{
+    <p class="form-error" role="alert">@UnexpectedError</p>
+}
+
+<div class="admin-toolbar">
+    <span class="admin-hint">
+        Containers the private management agent allows Hanys to see. The agent's allowlist decides what's listed and what can be restarted; every restart is in the audit log.
+    </span>
+    @if (_configured)
+    {
+        <button type="button" class="button button-secondary" disabled="@_loading" @onclick="LoadAsync">Refresh</button>
+    }
+</div>
+
+@if (!_configured)
+{
+    <section class="content-card admin-card">
+        <h2>No management agent configured</h2>
+        <p>Container management is off. To turn it on, run the agent next to Docker and set <code>Management:Agent:BaseUrl</code>, <code>KeyId</code> and <code>Secret</code>. The setup is described in <code>docs/management-agent.md</code>.</p>
+    </section>
+}
+else if (_listError is not null)
+{
+    <p class="form-error" role="alert">@_listError</p>
+}
+else if (_containers is null)
+{
+    <p class="admin-hint">Loading...</p>
+}
+else if (_containers.Count == 0)
+{
+    <section class="content-card admin-card"><p class="admin-hint">The agent's allowlist is empty.</p></section>
+}
+else
+{
+    @if (_message is not null)
+    {
+        <p class="@(_messageIsError ? "form-error" : "admin-notice")" role="status">@_message</p>
+    }
+
+    <section class="content-card admin-card">
+        <div class="table-scroll">
+            <table class="admin-table">
+                <thead>
+                    <tr><th scope="col">Container</th><th scope="col">State</th><th scope="col">Health</th><th scope="col">Up since</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var container in _containers)
+                    {
+                        <tr>
+                            <td><code>@container.Name</code></td>
+                            <td><StatusPill Text="@container.State" /></td>
+                            <td>@(container.Health ?? "—")</td>
+                            <td class="nowrap">@AdminFormat.When(container.StartedAtUtc, Time.GetUtcNow())</td>
+                            <td class="admin-row-actions">
+                                @if (!container.CanRestart)
+                                {
+                                    <small class="admin-hint">View only</small>
+                                }
+                                else if (_restarting == container.Name)
+                                {
+                                    <span class="admin-hint" role="status">Restarting...</span>
+                                }
+                                else if (_confirm == container.Name)
+                                {
+                                    <button type="button" class="button button-danger" disabled="@(_restarting is not null)" @onclick="() => RestartAsync(container.Name)">Restart @container.Name</button>
+                                    <button type="button" class="button button-secondary" @onclick="() => _confirm = null">Cancel</button>
+                                }
+                                else
+                                {
+                                    <button type="button" class="button button-secondary" disabled="@(_restarting is not null)" @onclick="() => _confirm = container.Name">Restart</button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+}
+
+@code {
+    private bool _configured;
+    private bool _loading;
+    private IReadOnlyList<ManagedContainer>? _containers;
+    private string? _listError;
+    private string? _confirm;
+    private string? _restarting;
+    private string? _message;
+    private bool _messageIsError;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _configured = await InScopeAsync(services => Task.FromResult(services.GetRequiredService<ContainerManagement>().IsConfigured));
+        if (_configured)
+        {
+            await LoadAsync();
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        await TryAsync(async () =>
+        {
+            var result = await InScopeAsync(services => services.GetRequiredService<ContainerManagement>().ListAsync());
+            _listError = result.IsSuccess ? null : result.Error.Message;
+            _containers = result.IsSuccess ? result.Value : null;
+        });
+        _loading = false;
+    }
+
+    private async Task RestartAsync(string name)
+    {
+        _confirm = null;
+        _restarting = name;
+        _message = null;
+        await TryAsync(async () =>
+        {
+            var result = await InScopeAsync(services => services.GetRequiredService<ContainerManagement>().RestartAsync(name));
+            _messageIsError = !result.IsSuccess;
+            _message = result.IsSuccess
+                ? $"{name} restarted in {result.Value.Duration.TotalSeconds:F1} s."
+                : $"{name} was not restarted: {result.Error.Message}";
+        });
+        _restarting = null;
+        await LoadAsync();
+    }
+}

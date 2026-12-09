@@ -1,0 +1,43 @@
+@*
+    Two signals in one badge:
+    - The data: Live / Delayed / Unavailable / Waiting, from the server.
+    - The browser's own connection to the server. When that drops, the server can't change the
+      page any more, so wwwroot/connection-status.js overrides the badge from the browser,
+      using Blazor's reconnect events: "Reconnecting…" and "Offline".
+    Before the page is interactive (prerendered HTML), it shows "Connecting…".
+*@
+
+<span class="live-badge live-@DataState" role="status" aria-live="polite" data-live-badge>
+    <i aria-hidden="true"></i>
+    <span class="live-badge-data">@DataText</span>
+    <span class="live-badge-reconnecting">Reconnecting…</span>
+    <span class="live-badge-offline">Offline — reload to reconnect</span>
+</span>
+
+@code {
+    [Parameter, EditorRequired] public string Status { get; set; } = "Starting";
+
+    [Parameter] public bool IsStale { get; set; }
+
+    /// <summary>False while the page is prerendered HTML, not yet connected.</summary>
+    [Parameter] public bool IsInteractive { get; set; }
+
+    private string DataState => !IsInteractive
+        ? "connecting"
+        : Status switch
+        {
+            "Healthy" when !IsStale => "live",
+            "Starting" => "waiting",
+            "Unavailable" => "down",
+            _ => "delayed"
+        };
+
+    private string DataText => DataState switch
+    {
+        "connecting" => "Connecting…",
+        "live" => "Live",
+        "waiting" => "Waiting for data",
+        "down" => "Metrics unavailable",
+        _ => "Delayed"
+    };
+}

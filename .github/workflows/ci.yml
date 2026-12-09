@@ -2,9 +2,9 @@ name: .NET CI
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, development ]
   pull_request:
-    branches: [ main ]
+    branches: [ main, development ]
 
 permissions:
   contents: read
@@ -12,6 +12,7 @@ permissions:
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     steps:
       - name: Check out repository
@@ -23,10 +24,44 @@ jobs:
           dotnet-version: 10.0.x
 
       - name: Restore
-        run: dotnet restore Hanys.sln
+        run: |
+          dotnet restore hanys.slnx
+          dotnet tool restore
 
+      # Fails on any difference from .editorconfig (whitespace, style and analyzer fixes).
+      - name: Check formatting
+        run: dotnet format hanys.slnx --verify-no-changes --no-restore --verbosity minimal
+
+      # Directory.Build.props turns warnings into errors when CI=true (set by GitHub Actions),
+      # so analyzer findings fail the build.
       - name: Build
-        run: dotnet build Hanys.sln --configuration Release --no-restore
+        run: dotnet build hanys.slnx --configuration Release --no-restore
 
+      # Integration tests start PostgreSQL and Prometheus with Testcontainers; the runner has Docker.
       - name: Test
-        run: dotnet test Hanys.sln --configuration Release --no-build --verbosity normal
+        run: >
+          dotnet test hanys.slnx --configuration Release --no-build
+          --settings coverage.runsettings
+          --results-directory artifacts/test-results
+          --logger trx
+          --logger "console;verbosity=normal"
+
+      - name: Coverage report
+        if: always()
+        run: |
+          dotnet reportgenerator \
+            "-reports:artifacts/test-results/**/coverage.cobertura.xml" \
+            "-targetdir:artifacts/coverage" \
+            "-reporttypes:Html;MarkdownSummaryGithub;TextSummary" \
+            "-title:Hanys"
+          cat artifacts/coverage/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload test results and coverage
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results-and-coverage
+          path: |
+            artifacts/test-results/**/*.trx
+            artifacts/coverage
+          retention-days: 14

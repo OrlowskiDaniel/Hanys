@@ -1,0 +1,33 @@
+@* Weekly commit counts as a small bar chart. Decorative detail; the summary text is the accessible name. *@
+@{
+    var weeks = RepositoryFormat.RecentWeeks(Activity);
+    var max = Math.Max(1, weeks.Max());
+    var summary = RepositoryFormat.ActivitySummary(weeks);
+}
+
+<figure class="repo-activity">
+    <svg class="repo-sparkline" viewBox="0 0 @(weeks.Count * Step) @Height" preserveAspectRatio="none"
+         role="img" aria-label="@summary" focusable="false">
+        @for (var i = 0; i < weeks.Count; i++)
+        {
+            var count = weeks[i];
+            // Weeks with commits get at least a visible sliver; empty weeks a faint baseline.
+            var height = count == 0 ? 1.5 : Math.Max(3, Height * count / (double)max);
+            <rect class="@(count == 0 ? "is-empty" : null)" x="@(i * Step)" y="@F(Height - height)" width="@(Step - 1)" height="@F(height)" rx="1">
+                <title>@(count == 1 ? "1 commit" : $"{count} commits")</title>
+            </rect>
+        }
+    </svg>
+    <figcaption>@summary</figcaption>
+</figure>
+
+@code {
+    private const int Step = 6;
+    private const int Height = 28;
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<WeeklyCommitsResponse> Activity { get; set; } = [];
+
+    // SVG attributes need '.' decimals whatever the server culture.
+    private static string F(double value) => value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+}

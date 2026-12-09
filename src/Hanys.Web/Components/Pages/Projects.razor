@@ -1,0 +1,127 @@
+@page "/projects"
+@inject IRepositoryQueries Queries
+@inject TimeProvider Time
+@inject ILogger<Projects> Logger
+
+<PageTitle>Projects — Hanys</PageTitle>
+
+<section class="page-intro page-intro-row">
+    <div>
+        <span class="eyebrow">Selected work</span>
+        <h1>Projects &amp; <span>experiments.</span></h1>
+        <p>A featured project, plus everything public on my GitHub, kept in sync automatically.</p>
+    </div>
+    @if (Repositories is { Count: > 0 } listed)
+    {
+        <span class="project-count"><strong>@listed.Count.ToString("00")</strong> @(listed.Count == 1 ? "REPOSITORY" : "REPOSITORIES")</span>
+    }
+</section>
+
+<section class="project-list">
+    <article class="project-card">
+        <div class="project-visual">
+            <div class="project-visual-window">
+                <div class="window-bar"><i></i><i></i><i></i><span>hanys / dashboard</span></div>
+                <div class="window-body">
+                    <div class="window-sidebar"><b></b><i></i><i></i><i></i></div>
+                    <div class="window-content">
+                        <span class="window-line short"></span><span class="window-line"></span>
+                        <div class="window-panels"><i></i><i></i><i></i></div>
+                        <div class="window-chart"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+                    </div>
+                </div>
+            </div>
+            <span class="project-number">01</span>
+        </div>
+        <div class="project-info">
+            <div class="project-meta"><span class="project-status"><i></i> IN PROGRESS</span><span>PERSONAL PROJECT</span></div>
+            <h2>Hanys</h2>
+            <p>A self-hosted developer portfolio and read-only homelab monitoring dashboard. Built with .NET and Blazor, with local Prometheus and Grafana infrastructure.</p>
+            <div class="tag-list"><span>ASP.NET Core</span><span>Blazor</span><span>PostgreSQL</span><span>Prometheus</span><span>Grafana</span></div>
+            <a class="feature-link project-source" href="https://github.com/OrlowskiDaniel/Hanys" target="_blank" rel="noopener noreferrer">Explore the repository <span aria-hidden="true">↗</span></a>
+        </div>
+    </article>
+</section>
+
+<section class="repo-section" aria-labelledby="repositories-heading">
+    <div class="section-heading repo-section-heading">
+        <div>
+            <span class="eyebrow">From GitHub</span>
+            <h2 id="repositories-heading">All repositories</h2>
+        </div>
+        @if (LastSyncedAtUtc is { } synced)
+        {
+            <span class="repo-synced">
+                Synced <time datetime="@synced.ToString("O")" title="@synced.ToString("u")">@MonitoringFormat.Age(Time.GetUtcNow() - synced)</time>
+            </span>
+        }
+    </div>
+
+    @if (_failed)
+    {
+        <div class="dash-state is-error" role="alert">
+            <span class="notice-icon" aria-hidden="true">!</span>
+            <div><strong>Repositories couldn't be loaded.</strong><p>Something went wrong on our side. Please try again in a moment.</p></div>
+        </div>
+    }
+    else if (Repositories is null)
+    {
+        <div class="dash-state" role="status">
+            <span class="loading-spinner" aria-hidden="true"></span>
+            <div><strong>Loading repositories…</strong></div>
+        </div>
+    }
+    else if (Repositories.Count == 0)
+    {
+        <div class="dash-state">
+            <span class="notice-icon" aria-hidden="true">◇</span>
+            <div><strong>No repositories yet.</strong><p>They appear here after the first sync with GitHub, a few seconds after the server starts.</p></div>
+        </div>
+    }
+    else
+    {
+        <div class="repo-grid">
+            @foreach (var repository in Repositories)
+            {
+                <RepositoryCard @key="repository.FullName" Repository="@repository" />
+            }
+        </div>
+    }
+</section>
+
+<section class="project-roadmap">
+    <span class="eyebrow">What's next</span>
+    <p>Live monitoring data, persistence, and real-time updates—added carefully as each integration is ready.</p>
+</section>
+
+@code {
+    private bool _failed;
+
+    /// <summary>
+    /// Loaded while prerendering and again when the page turns interactive. That's cheap: the
+    /// query is served from memory (HybridCache, cleared by each GitHub sync).
+    /// </summary>
+    /// <remarks>
+    /// Deliberately not [PersistentState]: persisted state travels back to the server when the
+    /// circuit starts, and a dozen repositories with a year of activity each is ~80 KB, over
+    /// SignalR's 32 KB message limit. The server then silently drops the circuit and the whole
+    /// page stops being interactive.
+    /// </remarks>
+    private List<RepositoryResponse>? Repositories { get; set; }
+
+    private DateTimeOffset? LastSyncedAtUtc => Repositories is { Count: > 0 } list ? list.Max(r => r.LastSyncedAtUtc) : null;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            Repositories = (await Queries.GetRepositoriesAsync()).ToList();
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            // The database is down or similar. The rest of the page still works.
+            Logger.LogError(exception, "Loading GitHub repositories for the Projects page failed");
+            _failed = true;
+        }
+    }
+}

@@ -1,23 +1,55 @@
 ﻿@inherits LayoutComponentBase
+@inject IJSRuntime JS
 
-<div class="page">
-    <div class="sidebar">
+<a class="skip-link" href="#main-content">Skip to content</a>
+<div class="site-shell">
+    <aside class="sidebar">
         <NavMenu />
-    </div>
+    </aside>
 
-    <main>
-        <div class="top-row px-4">
-            <a href="https://learn.microsoft.com/aspnet/core/" target="_blank">About</a>
-        </div>
-
-        <article class="content px-4">
+    <main class="main-panel">
+        <header class="topbar">
+            <span class="topbar-label">Developer portfolio <span aria-hidden="true">/</span> Homelab</span>
+            <button class="theme-toggle" type="button" @onclick="ToggleTheme" aria-label="@ThemeButtonLabel">
+                <span aria-hidden="true">@(IsDarkTheme ? "☀" : "☾")</span>
+                <span>@(IsDarkTheme ? "Light mode" : "Dark mode")</span>
+            </button>
+        </header>
+        <Hanys.Web.Components.Admin.MaintenanceBanner />
+        <article class="content" id="main-content">
             @Body
         </article>
+        <footer class="site-footer">
+            <span>Built with care, powered by .NET.</span>
+            <span class="footer-links">
+                <a href="/developers">Public API</a>
+                <a href="https://github.com/OrlowskiDaniel/Hanys" target="_blank" rel="noopener noreferrer">View source <span aria-hidden="true">↗</span></a>
+            </span>
+        </footer>
     </main>
 </div>
 
 <div id="blazor-error-ui" data-nosnippet>
-    An unhandled error has occurred.
+    The connection was interrupted.
     <a href="." class="reload">Reload</a>
-    <span class="dismiss">🗙</span>
+    <button class="dismiss" type="button" aria-label="Dismiss">×</button>
 </div>
+
+@code {
+    private bool IsDarkTheme { get; set; }
+    private string ThemeButtonLabel => IsDarkTheme ? "Switch to light theme" : "Switch to dark theme";
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            IsDarkTheme = await JS.InvokeAsync<bool>("hanysTheme.initialize");
+            StateHasChanged();
+        }
+    }
+
+    private async Task ToggleTheme()
+    {
+        IsDarkTheme = await JS.InvokeAsync<bool>("hanysTheme.toggle");
+    }
+}

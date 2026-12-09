@@ -1,0 +1,32 @@
+@if (Result is { } result)
+{
+    <div class="dev-result" role="status" aria-live="polite">
+        <div class="dev-result-meta">
+            <span class="dev-status @result.StatusClass">@(result.Status == 0 ? "—" : result.Status.ToString()) @result.StatusText</span>
+            <code>GET @Request</code>
+            @if (result.Status != 0)
+            {
+                <span>@result.DurationMs ms</span>
+            }
+            @if (result.RetryAfter is { } retryAfter)
+            {
+                <span>Retry after @retryAfter s</span>
+            }
+        </div>
+        @if (!string.IsNullOrEmpty(result.Body))
+        {
+            <pre class="code-block dev-result-body" tabindex="0"><code>@result.Body</code></pre>
+            @if (result.Truncated)
+            {
+                <p class="dev-truncated">Shortened. <a href="@Request" target="_blank" rel="noopener">Open the full response <span aria-hidden="true">↗</span></a></p>
+            }
+        }
+    </div>
+}
+
+@code {
+    /// <summary>The path and query that was requested.</summary>
+    [Parameter, EditorRequired] public string Request { get; set; } = "";
+
+    [Parameter] public ApiResult? Result { get; set; }
+}

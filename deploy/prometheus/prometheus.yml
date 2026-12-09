@@ -1,13 +1,81 @@
+# Prometheus configuration for the Hanys homelab.
+#
+# Validate after editing:
+#   docker compose run --rm --entrypoint promtool prometheus check config /etc/prometheus/prometheus.yml
+# Apply without restarting:
+#   docker compose kill -s SIGHUP prometheus
+#
+# Retention is set by command-line flags in docker-compose.yml, not in this file.
+
 global:
+  # How often targets are scraped. 15s gives smooth dashboards at low cost; the Hanys
+  # dashboard polls Prometheus, so going lower only adds storage without visible benefit.
   scrape_interval: 15s
+  # Must be shorter than the scrape interval. A target that doesn't answer in time
+  # is marked down for that scrape instead of overlapping with the next one.
+  scrape_timeout: 10s
+  # How often recording and alerting rules are evaluated (none are defined yet).
   evaluation_interval: 15s
 
+  # Attached to every series, so data stays identifiable if it's ever federated or exported.
+  external_labels:
+    environment: homelab
+
+# Recording rules: canonical CPU/memory/disk/uptime definitions used by the app.
+rule_files:
+  - /etc/prometheus/rules/*.yml
+
 scrape_configs:
-
-  - job_name: "prometheus"
+  # Prometheus's own health (scrape duration, TSDB size, rule evaluation).
+  # It changes slowly, so it's scraped less often.
+  - job_name: prometheus
+    scrape_interval: 30s
     static_configs:
-      - targets: ["prometheus:9090"]
+      - targets: ["localhost:9090"]
+        labels:
+          host: prometheus
 
-  - job_name: "windows"
+  # Host metrics from Node Exporter, for the machine running the Docker engine.
+  # On the Linux homelab that is the server itself. Under Docker Desktop it is the WSL2 VM
+  # that hosts Docker (its CPUs, memory and virtual disk), not Windows; see the windows job.
+  - job_name: node
     static_configs:
-      - targets: ["host.docker.internal:9182"]
+      - targets: ["node-exporter:9100"]
+        labels:
+          host: docker-host
+
+  # Per-container metrics from cAdvisor. It also exports metrics about the cAdvisor process
+  # itself; only container_* and machine_* series are kept, to limit storage.
+  - job_name: cadvisor
+    # cAdvisor stamps every sample with its own collection time. Prometheus doesn't mark
+    # explicitly timestamped series stale when they vanish, so a removed container's last
+    # values (e.g. "unhealthy") lingered for the 5-minute lookback and kept alerts firing.
+    # Using the scrape time instead makes removed containers drop out on the next scrape.
+    honor_timestamps: false
+    static_configs:
+      - targets: ["cadvisor:8080"]
+        labels:
+          host: docker-host
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: (container|machine)_.+
+        action: keep
+      # Shorter Compose labels: compose_project and compose_service.
+      - regex: container_label_com_docker_compose_(project|service)
+        replacement: compose_$1
+        action: labelmap
+      # Drop the long originals, and the cgroup path (id), which changes every time a
+      # container is recreated and would only multiply series. "name" identifies the container.
+      - regex: container_label_com_docker_compose_(project|service)|id
+        action: labeldrop
+
+  # Optional: windows_exporter on a Windows development machine. Off unless a targets file
+  # exists, so the Linux homelab has no permanently-down target. To enable it:
+  #   Copy-Item prometheus/targets/windows.yml.example prometheus/targets/windows.yml
+  # No restart needed. File-change events don't cross Docker Desktop's Windows bind mounts,
+  # so Prometheus also re-reads the folder every refresh_interval.
+  - job_name: windows
+    file_sd_configs:
+      - files:
+          - /etc/prometheus/targets/windows*.yml
+        refresh_interval: 30s

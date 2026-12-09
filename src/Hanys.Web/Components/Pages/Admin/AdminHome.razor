@@ -1,0 +1,250 @@
+@page "/admin"
+@using System.Diagnostics
+@using System.Reflection
+@using Hanys.Application.Features.Audit
+@using Hanys.Application.Features.Maintenance
+@using Hanys.Application.Features.Monitoring
+@using Hanys.Application.Features.ServiceHealth
+@using Hanys.Web.Components.Admin
+@using Microsoft.Extensions.Diagnostics.HealthChecks
+@inherits AdminComponentBase
+@implements IDisposable
+@inject HealthCheckService HealthChecks
+@inject MonitoringState Monitoring
+@inject ServiceHealthTracker Services
+@inject MaintenanceState Maintenance
+@inject IWebHostEnvironment Environment
+@inject TimeProvider Time
+
+<PageTitle>Admin dashboard — Hanys</PageTitle>
+
+<AdminNav Title="Dashboard" />
+
+@if (UnexpectedError is not null)
+{
+    <p class="form-error" role="alert">@UnexpectedError</p>
+}
+
+<div class="admin-toolbar">
+    <span class="admin-hint">Updated @AdminFormat.When(_loadedAt, Now) · refreshes every 30 seconds</span>
+    <button type="button" class="button button-secondary" disabled="@_loading" @onclick="LoadAsync">Refresh</button>
+</div>
+
+<div class="admin-grid">
+    <section class="content-card admin-card" aria-labelledby="app-health">
+        <div class="admin-card-head">
+            <div><span class="card-kicker">APPLICATION</span><h2 id="app-health">Application health</h2></div>
+            @if (_health is not null)
+            {
+                <StatusPill Text="@_health.Status.ToString()" />
+            }
+        </div>
+        @if (_health is null)
+        {
+            <p class="admin-hint">Checking...</p>
+        }
+        else
+        {
+            <ul class="admin-list">
+                @foreach (var (name, entry) in _health.Entries)
+                {
+                    <li>
+                        <span class="admin-list-main"><strong>@name</strong><small>@(entry.Description ?? (entry.Exception is null ? "" : "Check failed."))</small></span>
+                        <span class="admin-list-side"><small>@entry.Duration.TotalMilliseconds.ToString("F0") ms</small><StatusPill Text="@entry.Status.ToString()" /></span>
+                    </li>
+                }
+            </ul>
+        }
+        <dl class="admin-facts">
+            <div><dt>Environment</dt><dd>@Environment.EnvironmentName</dd></div>
+            <div><dt>Version</dt><dd>@Version</dd></div>
+            <div><dt>Runtime</dt><dd>@System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription</dd></div>
+            <div><dt>Up for</dt><dd>@AdminFormat.Duration(Now - StartedAt)</dd></div>
+        </dl>
+    </section>
+
+    <section class="content-card admin-card" aria-labelledby="monitoring-health">
+        <div class="admin-card-head">
+            <div><span class="card-kicker">MONITORING</span><h2 id="monitoring-health">Monitoring health</h2></div>
+            <StatusPill Text="@_monitoring.Health.ToString()" />
+        </div>
+        <dl class="admin-facts">
+            <div><dt>Last good poll</dt><dd>@AdminFormat.When(_monitoring.LastSuccessAtUtc, Now)</dd></div>
+            <div><dt>Last attempt</dt><dd>@AdminFormat.When(_monitoring.LastAttemptAtUtc, Now)</dd></div>
+            <div><dt>Failures in a row</dt><dd>@_monitoring.ConsecutiveFailures</dd></div>
+            <div><dt>Last error</dt><dd>@(_monitoring.LastErrorCode ?? "—")</dd></div>
+            <div><dt>History storage</dt><dd>@(_monitoring.PersistenceFailing ? "Failing" : "OK")</dd></div>
+        </dl>
+        <h3 class="admin-subhead">Service checks</h3>
+        @if (_services.Count == 0)
+        {
+            <p class="admin-hint">No service checks have run yet.</p>
+        }
+        else
+        {
+            <ul class="admin-list">
+                @foreach (var service in _services)
+                {
+                    <li>
+                        <span class="admin-list-main"><strong>@service.Slug</strong><small>Checked @AdminFormat.When(service.LastCheckedAtUtc, Now)@(service.LastResponseMs is { } ms ? $" · {ms:F0} ms" : "")</small></span>
+                        <StatusPill Text="@service.Status.ToString()" />
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+
+    <section class="content-card admin-card" aria-labelledby="github-sync">
+        <div class="admin-card-head">
+            <div><span class="card-kicker">GITHUB</span><h2 id="github-sync">Repository sync</h2></div>
+            @if (_sync is not null)
+            {
+                <StatusPill Text="@_sync.State" />
+            }
+        </div>
+        @if (_sync is not null)
+        {
+            <dl class="admin-facts">
+                <div><dt>Repositories</dt><dd>@_sync.RepositoryCount</dd></div>
+                <div><dt>Last run</dt><dd>@(_sync.LastRun is { } run ? $"{run.Outcome}, {AdminFormat.When(run.FinishedAtUtc, Now)}" : "—")</dd></div>
+                <div><dt>Last success</dt><dd>@AdminFormat.When(_sync.LastSucceededAtUtc, Now)</dd></div>
+                <div><dt>Next run</dt><dd>@AdminFormat.When(_sync.NextRunAtUtc, Now)</dd></div>
+                @if (_sync.LastRun?.ErrorCode is { } error)
+                {
+                    <div><dt>Last error</dt><dd>@error</dd></div>
+                }
+                @if (_sync.LastRun?.RateLimitRemaining is { } remaining)
+                {
+                    <div><dt>GitHub requests left</dt><dd>@remaining</dd></div>
+                }
+            </dl>
+        }
+        <SyncNowButton Requested="LoadAsync" />
+    </section>
+
+    <section class="content-card admin-card" aria-labelledby="maintenance">
+        <div class="admin-card-head">
+            <div><span class="card-kicker">SITE</span><h2 id="maintenance">Maintenance mode</h2></div>
+            <StatusPill Text="@(MaintenanceNow.IsEnabled ? "On" : "Off")" />
+        </div>
+        @if (MaintenanceNow.IsEnabled)
+        {
+            <p>Visitors see a "back soon" page (HTTP 503). You can still browse the whole site while signed in. Turned on by @MaintenanceNow.ChangedBy, @AdminFormat.When(MaintenanceNow.ChangedAtUtc, Now).</p>
+        }
+        else
+        {
+            <p>The site is open. Turning this on shows visitors a "back soon" page and makes the API answer 503. The admin area, sign-in and health checks keep working.</p>
+        }
+        <label class="admin-field">
+            <span>Message for visitors <small>(optional, plain text)</small></span>
+            <textarea rows="2" maxlength="@Hanys.Domain.Entities.MaintenanceMode.MessageMaxLength" @bind="_maintenanceMessage" placeholder="We're making some improvements. Please check back in a few minutes."></textarea>
+        </label>
+        @if (_maintenanceError is not null)
+        {
+            <p class="form-error" role="alert">@_maintenanceError</p>
+        }
+        <div class="admin-actions">
+            @if (MaintenanceNow.IsEnabled)
+            {
+                <button type="button" class="button button-primary" disabled="@_saving" @onclick="() => SetMaintenanceAsync(false)">Reopen the site</button>
+                <button type="button" class="button button-secondary" disabled="@_saving" @onclick="() => SetMaintenanceAsync(true)">Update message</button>
+            }
+            else if (_confirmMaintenance)
+            {
+                <button type="button" class="button button-danger" disabled="@_saving" @onclick="() => SetMaintenanceAsync(true)">Yes, close the site</button>
+                <button type="button" class="button button-secondary" @onclick="() => _confirmMaintenance = false">Cancel</button>
+            }
+            else
+            {
+                <button type="button" class="button button-secondary" @onclick="() => _confirmMaintenance = true">Turn on maintenance mode</button>
+            }
+        </div>
+    </section>
+
+    <section class="content-card admin-card admin-card-wide" aria-labelledby="recent-activity">
+        <div class="admin-card-head">
+            <div><span class="card-kicker">AUDIT</span><h2 id="recent-activity">Recent activity</h2></div>
+            <NavLink class="button button-secondary" href="/admin/audit">Full log</NavLink>
+        </div>
+        <AuditTable Entries="_recent" Now="Now" />
+    </section>
+</div>
+
+@code {
+    private static readonly DateTimeOffset StartedAt = Process.GetCurrentProcess().StartTime.ToUniversalTime();
+    private static readonly string Version =
+        typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "unknown";
+
+    private HealthReport? _health;
+    private MonitoringStatus _monitoring = null!;
+    private IReadOnlyList<ServiceHealthSnapshot> _services = [];
+    private Hanys.Contracts.Responses.GitHubSyncStatusResponse? _sync;
+    private IReadOnlyList<AuditEntryView> _recent = [];
+    private DateTimeOffset? _loadedAt;
+    private bool _loading;
+    private Timer? _timer;
+
+    private string? _maintenanceMessage;
+    private string? _maintenanceError;
+    private bool _confirmMaintenance;
+    private bool _saving;
+
+    private DateTimeOffset Now => Time.GetUtcNow();
+
+    private MaintenanceStatus MaintenanceNow => Maintenance.Current;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _monitoring = Monitoring.GetStatus();
+        _services = Services.GetAll();
+        _maintenanceMessage = Maintenance.Current.Message;
+        await LoadAsync();
+        _timer = new Timer(_ => InvokeAsync(LoadAsync), null, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));
+    }
+
+    private async Task LoadAsync()
+    {
+        if (_loading)
+        {
+            return;
+        }
+
+        _loading = true;
+        _monitoring = Monitoring.GetStatus();
+        _services = Services.GetAll().OrderBy(service => service.Slug, StringComparer.Ordinal).ToList();
+        await TryAsync(async () =>
+        {
+            // The health checks include the database, so a dead database shows here instead of failing the page.
+            _health = await HealthChecks.CheckHealthAsync();
+            await InScopeAsync(async services =>
+            {
+                _sync = await services.GetRequiredService<Hanys.Application.Features.GitHubSync.IRepositoryQueries>().GetSyncStatusAsync();
+                _recent = await services.GetRequiredService<IAuditQueries>().ListRecentAsync(8);
+                await services.GetRequiredService<MaintenanceService>().LoadAsync();
+            });
+        });
+        _loadedAt = Now;
+        _loading = false;
+        StateHasChanged();
+    }
+
+    private async Task SetMaintenanceAsync(bool enabled)
+    {
+        _saving = true;
+        _maintenanceError = null;
+        await TryAsync(async () =>
+        {
+            var result = await InScopeAsync(services =>
+                services.GetRequiredService<MaintenanceService>().SetAsync(enabled, _maintenanceMessage));
+            if (!result.IsSuccess)
+            {
+                _maintenanceError = result.Error.Fields?.Values.SelectMany(messages => messages).FirstOrDefault() ?? result.Error.Message;
+            }
+        });
+        _confirmMaintenance = false;
+        _saving = false;
+        await LoadAsync();
+    }
+
+    public void Dispose() => _timer?.Dispose();
+}
