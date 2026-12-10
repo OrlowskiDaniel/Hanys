@@ -1,0 +1,103 @@
+@page "/blog/{Slug}"
+@inject IBlogService BlogService
+@inject NavigationManager Navigation
+@inject ILogger<BlogPostPage> Logger
+
+<PageTitle>@(_post?.Title ?? "Blog") — Hanys</PageTitle>
+
+@if (_post is { } post)
+{
+    <HeadContent><meta name="description" content="@post.Summary" /></HeadContent>
+
+    <article class="blog-article">
+        <a class="blog-back" href="/blog"><span aria-hidden="true">←</span> All posts</a>
+
+        <header class="blog-article-header">
+            <div class="blog-card-top">
+                <CategoryChip Name="@post.Category" Slug="@post.CategorySlug" />
+                @if (post.IsPinned)
+                {
+                    <span class="blog-pin"><span aria-hidden="true">▲</span> Pinned</span>
+                }
+            </div>
+            <h1>@post.Title</h1>
+            <p class="blog-article-summary">@post.Summary</p>
+            <div class="blog-article-meta">
+                <span aria-hidden="true">$</span>
+                <span>published <time datetime="@post.PublishedAtUtc?.ToString("O")">@BlogFormat.Date(post.PublishedAtUtc)</time></span>
+                <span aria-hidden="true">·</span>
+                <span>@BlogFormat.ReadingTime(post.ReadingMinutes)</span>
+                @if (WasEditedLater(post))
+                {
+                    <span aria-hidden="true">·</span>
+                    <span>updated <time datetime="@post.UpdatedAtUtc.ToString("O")">@BlogFormat.Date(post.UpdatedAtUtc)</time></span>
+                }
+            </div>
+        </header>
+
+        <div class="prose">@_html</div>
+
+        <footer class="blog-article-footer">
+            <a class="feature-link" href="/blog"><span aria-hidden="true">←</span> All posts</a>
+            <a class="feature-link" href="@BlogFormat.CategoryUrl(post.CategorySlug)">More in @post.Category <span aria-hidden="true">→</span></a>
+        </footer>
+    </article>
+}
+else if (_failed)
+{
+    <div class="dash-state is-error" role="alert">
+        <span class="notice-icon" aria-hidden="true">!</span>
+        <div><strong>This post couldn't be loaded.</strong><p>Something went wrong on our side. Please try again in a moment.</p></div>
+    </div>
+}
+else
+{
+    <div class="dash-state" role="status">
+        <span class="loading-spinner" aria-hidden="true"></span>
+        <div><strong>Loading post…</strong></div>
+    </div>
+}
+
+@code {
+    private BlogPostResponse? _post;
+    private MarkupString _html;
+    private bool _failed;
+    private string? _loadedSlug;
+
+    [Parameter] public string Slug { get; set; } = "";
+
+    /// <summary>Runs on every navigation, so following a link from one post to another loads the new one.</summary>
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Slug == _loadedSlug)
+        {
+            return;
+        }
+
+        _loadedSlug = Slug;
+        _post = null;
+        _failed = false;
+        try
+        {
+            var result = await BlogService.GetPublishedBySlugAsync(Slug);
+            if (!result.IsSuccess)
+            {
+                // Missing and draft posts look the same to readers: a 404.
+                Navigation.NotFound();
+                return;
+            }
+
+            _post = result.Value;
+            _html = BlogMarkdown.Render(_post.Content);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            Logger.LogError(exception, "Loading blog post {Slug} failed", Slug);
+            _failed = true;
+        }
+    }
+
+    /// <summary>Only edits a day or more after publishing are worth mentioning; typo fixes right after aren't.</summary>
+    private static bool WasEditedLater(BlogPostResponse post) =>
+        post.PublishedAtUtc is { } published && post.UpdatedAtUtc - published >= TimeSpan.FromDays(1);
+}

@@ -1,4 +1,5 @@
 using Hanys.Application.Features.Audit;
+using Hanys.Application.Features.Blog;
 using Hanys.Application.Features.GitHubSync;
 using Hanys.Application.Features.Maintenance;
 using Hanys.Application.Features.Management;
@@ -30,6 +31,7 @@ public static class DependencyInjection
         services.AddScoped<MaintenanceService>();
 
         services.AddScoped<IProjectService, ProjectService>();
+        services.AddScoped<IBlogService, BlogService>();
         services.AddScoped<IServiceStatusQueries, ServiceStatusQueries>();
         services.AddScoped<IMetricQueries, MetricQueries>();
         services.AddScoped<MetricRetentionService>();

@@ -81,6 +81,7 @@ public static class DependencyInjection
 
         services.AddScoped<IUnitOfWork, UnitOfWork>();
         services.AddScoped<IProjectRepository, ProjectRepository>();
+        services.AddScoped<IBlogPostRepository, BlogPostRepository>();
         services.AddScoped<IServiceNodeRepository, ServiceNodeRepository>();
         services.AddScoped<IServerMetricRepository, ServerMetricRepository>();
         services.AddScoped<IServiceStatusChangeRepository, ServiceStatusChangeRepository>();

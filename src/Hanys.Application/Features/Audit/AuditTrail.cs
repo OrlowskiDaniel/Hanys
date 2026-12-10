@@ -13,6 +13,13 @@ public static class AuditActions
     public const string ProjectCreated = "project.created";
     public const string ProjectUpdated = "project.updated";
     public const string ProjectDeleted = "project.deleted";
+    public const string BlogPostCreated = "blog.created";
+    public const string BlogPostUpdated = "blog.updated";
+    public const string BlogPostDeleted = "blog.deleted";
+    public const string BlogPostPublished = "blog.published";
+    public const string BlogPostUnpublished = "blog.unpublished";
+    public const string BlogPostPinned = "blog.pinned";
+    public const string BlogPostUnpinned = "blog.unpinned";
     public const string RepositoryDescriptionSet = "repository.description_set";
     public const string RepositoryDescriptionCleared = "repository.description_cleared";
     public const string MaintenanceEnabled = "maintenance.enabled";

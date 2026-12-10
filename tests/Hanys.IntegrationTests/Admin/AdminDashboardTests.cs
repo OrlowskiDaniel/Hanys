@@ -76,6 +76,8 @@ public sealed class AdminDashboardTests(PostgresFixture postgres) : IAsyncLifeti
     [Theory]
     [InlineData("/admin", "Application health", "Monitoring health", "Repository sync", "Maintenance mode")]
     [InlineData("/admin/projects", "New project", "Projects")]
+    [InlineData("/admin/blog", "New post", "Blog")]
+    [InlineData("/admin/blog/new", "New post", "Save draft")]
     [InlineData("/admin/repositories", "Sync now", "Repositories")]
     [InlineData("/admin/audit", "Audit log", "auth.signed_in")]
     [InlineData("/admin/infrastructure", "Infrastructure", "No management agent configured")]
@@ -92,6 +94,8 @@ public sealed class AdminDashboardTests(PostgresFixture postgres) : IAsyncLifeti
 
     [Theory]
     [InlineData("/admin/projects")]
+    [InlineData("/admin/blog")]
+    [InlineData("/admin/blog/new")]
     [InlineData("/admin/repositories")]
     [InlineData("/admin/audit")]
     [InlineData("/admin/infrastructure")]

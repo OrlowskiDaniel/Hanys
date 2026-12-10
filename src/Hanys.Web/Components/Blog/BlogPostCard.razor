@@ -1,0 +1,22 @@
+@* The whole card is clickable through the title link's ::after; the category chip sits above it. *@
+<article class="blog-card @(Post.IsPinned ? "is-pinned" : "")">
+    <div class="blog-card-top">
+        <CategoryChip Name="@Post.Category" Slug="@Post.CategorySlug" />
+        @if (Post.IsPinned)
+        {
+            <span class="blog-pin"><span aria-hidden="true">▲</span> Pinned</span>
+        }
+    </div>
+    <h3 class="blog-card-title"><a href="@BlogFormat.PostUrl(Post.Slug)">@Post.Title</a></h3>
+    <p class="blog-card-summary">@Post.Summary</p>
+    <div class="blog-card-meta">
+        <time datetime="@Post.PublishedAtUtc?.ToString("O")">@BlogFormat.Date(Post.PublishedAtUtc)</time>
+        <span aria-hidden="true">·</span>
+        <span>@BlogFormat.ReadingTime(Post.ReadingMinutes)</span>
+        <span class="blog-card-arrow" aria-hidden="true">read →</span>
+    </div>
+</article>
+
+@code {
+    [Parameter, EditorRequired] public BlogPostSummaryResponse Post { get; set; } = null!;
+}

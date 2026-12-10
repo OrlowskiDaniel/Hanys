@@ -1,0 +1,130 @@
+@page "/admin/blog"
+@using Hanys.Application.Common
+@using Hanys.Web.Components.Admin
+@inherits AdminComponentBase
+@inject TimeProvider Time
+
+<PageTitle>Blog — Admin — Hanys</PageTitle>
+
+<AdminNav Title="Blog" />
+
+@if (UnexpectedError is not null)
+{
+    <p class="form-error" role="alert">@UnexpectedError</p>
+}
+@if (_actionError is not null)
+{
+    <p class="form-error" role="alert">@_actionError</p>
+}
+
+<div class="admin-toolbar">
+    <span class="admin-hint">
+        Drafts are only visible here. Pinned posts stay at the top of <a class="feature-link" href="/blog">/blog</a>, newest first.
+    </span>
+    <a class="button button-primary" href="/admin/blog/new">New post</a>
+</div>
+
+<section class="content-card admin-card">
+    @if (_posts is null)
+    {
+        <p class="admin-hint">Loading...</p>
+    }
+    else if (_posts.Count == 0)
+    {
+        <p class="admin-hint">No posts yet. Write the first one.</p>
+    }
+    else
+    {
+        <div class="table-scroll">
+            <table class="admin-table">
+                <thead>
+                    <tr>
+                        <th scope="col">Post</th>
+                        <th scope="col">Status</th>
+                        <th scope="col">Updated</th>
+                        <th scope="col"><span class="visually-hidden">Actions</span></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var post in _posts)
+                    {
+                        <tr @key="post.Id">
+                            <td>
+                                <div class="admin-blog-title">
+                                    <CategoryChip Name="@post.Category" Slug="@post.CategorySlug" Linked="false" />
+                                    <strong><a href="/admin/blog/@post.Id">@post.Title</a></strong>
+                                </div>
+                                <small class="admin-details">@post.Summary</small>
+                            </td>
+                            <td class="nowrap">
+                                <StatusPill Text="@(post.IsPublished ? "Published" : "Draft")" />
+                                @if (post.IsPinned)
+                                {
+                                    <span class="blog-pin"><span aria-hidden="true">▲</span> Pinned</span>
+                                }
+                            </td>
+                            <td class="nowrap">@AdminFormat.When(post.UpdatedAtUtc, Time.GetUtcNow())</td>
+                            <td class="admin-row-actions">
+                                @if (_confirmDeleteId == post.Id)
+                                {
+                                    <button type="button" class="button button-danger" @onclick="() => DeleteAsync(post.Id)">Delete “@post.Title”</button>
+                                    <button type="button" class="button button-secondary" @onclick="() => _confirmDeleteId = null">Keep</button>
+                                }
+                                else
+                                {
+                                    <a class="button button-secondary" href="/admin/blog/@post.Id">Edit</a>
+                                    <button type="button" class="button button-secondary" disabled="@_busy"
+                                            aria-pressed="@(post.IsPinned ? "true" : "false")"
+                                            title="@(post.IsPinned ? "Unpin from the top of the blog" : "Pin to the top of the blog")"
+                                            @onclick="() => RunAsync(blog => blog.SetPinnedAsync(post.Id, !post.IsPinned))">
+                                        @(post.IsPinned ? "Unpin" : "Pin")
+                                    </button>
+                                    <button type="button" class="button button-secondary" disabled="@_busy"
+                                            @onclick="() => RunAsync(blog => blog.SetPublishedAsync(post.Id, !post.IsPublished))">
+                                        @(post.IsPublished ? "Unpublish" : "Publish")
+                                    </button>
+                                    @if (post.IsPublished)
+                                    {
+                                        <a class="button button-secondary" href="@BlogFormat.PostUrl(post.Slug)" target="_blank" rel="noopener">View <span aria-hidden="true">↗</span></a>
+                                    }
+                                    <button type="button" class="button button-secondary" @onclick="() => _confirmDeleteId = post.Id">Delete</button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>
+
+@code {
+    private IReadOnlyList<BlogPostSummaryResponse>? _posts;
+    private Guid? _confirmDeleteId;
+    private string? _actionError;
+    private bool _busy;
+
+    protected override Task OnInitializedAsync() => TryAsync(LoadAsync);
+
+    private async Task LoadAsync() =>
+        _posts = await InScopeAsync(services => services.GetRequiredService<IBlogService>().ListAllAsync());
+
+    private async Task RunAsync(Func<IBlogService, Task<Result>> action)
+    {
+        _busy = true;
+        _actionError = null;
+        await TryAsync(async () =>
+        {
+            var result = await InScopeAsync(services => action(services.GetRequiredService<IBlogService>()));
+            _actionError = result.IsSuccess ? null : result.Error.Message;
+            await LoadAsync();
+        });
+        _busy = false;
+    }
+
+    private async Task DeleteAsync(Guid id)
+    {
+        _confirmDeleteId = null;
+        await RunAsync(blog => blog.DeleteAsync(id));
+    }
+}
