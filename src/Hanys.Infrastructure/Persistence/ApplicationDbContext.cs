@@ -15,6 +15,8 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
 {
     public DbSet<Project> Projects => Set<Project>();
 
+    public DbSet<BlogPost> BlogPosts => Set<BlogPost>();
+
     public DbSet<ServiceNode> ServiceNodes => Set<ServiceNode>();
 
     public DbSet<ServerMetric> ServerMetrics => Set<ServerMetric>();

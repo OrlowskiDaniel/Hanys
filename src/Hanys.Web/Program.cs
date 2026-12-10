@@ -31,9 +31,13 @@ builder.Logging.AddJsonConsole(options =>
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure();
 builder.Services.AddRazorComponents()
-    .AddInteractiveServerComponents();
+    .AddInteractiveServerComponents()
+    // The blog editor sends the whole post body (up to BlogPost.ContentMaxLength characters) on
+    // each keystroke. With the default 32 KB limit a long post would silently drop the circuit.
+    // 512 KB covers 50,000 characters even when every one is JSON-escaped.
+    .AddHubOptions(options => options.MaximumReceiveMessageSize = 512 * 1024);
 
-// Live monitoring over SignalR. Options are set for this hub only; Blazor's own circuit hub keeps its defaults.
+// Live monitoring over SignalR. Options are set for this hub only.
 builder.Services.AddSignalR()
     .AddHubOptions<MonitoringHub>(options =>
     {

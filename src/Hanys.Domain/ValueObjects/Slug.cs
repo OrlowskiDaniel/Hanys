@@ -1,4 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
+using System.Text;
 using System.Text.RegularExpressions;
 using Hanys.Domain.Common;
 
@@ -38,9 +40,56 @@ public sealed partial record Slug
     public static bool TryCreateFromName(string? name, [NotNullWhen(true)] out Slug? slug) =>
         TryCreate(NonSlugCharacters().Replace(name?.Trim().ToLowerInvariant() ?? string.Empty, "-").Trim('-'), out slug);
 
+    /// <summary>
+    /// Like <see cref="TryCreateFromName"/>, for human titles: accented letters keep their base
+    /// letter ("Żurek z grzybami" becomes "zurek-z-grzybami") and the result is cut at a word
+    /// boundary to fit <see cref="MaxLength"/>.
+    /// </summary>
+    public static bool TryCreateFromTitle(string? title, [NotNullWhen(true)] out Slug? slug)
+    {
+        var candidate = NonSlugCharacters().Replace(FoldDiacritics(title?.Trim().ToLowerInvariant() ?? string.Empty), "-").Trim('-');
+        if (candidate.Length > MaxLength)
+        {
+            var cut = candidate[..MaxLength];
+            var lastHyphen = cut.LastIndexOf('-');
+            candidate = (lastHyphen > 0 ? cut[..lastHyphen] : cut).Trim('-');
+        }
+
+        return TryCreate(candidate, out slug);
+    }
     public override string ToString() => Value;
 
     private static string? Normalize(string? value) => value?.Trim().ToLowerInvariant();
+
+    /// <summary>Removes accents ("é" to "e"). "ł" and "ß" don't decompose in Unicode, so they're mapped by hand.</summary>
+    private static string FoldDiacritics(string value)
+    {
+        var builder = new StringBuilder(value.Length);
+        foreach (var character in value.Normalize(NormalizationForm.FormD))
+        {
+            switch (character)
+            {
+                case 'ł':
+                    builder.Append('l');
+                    break;
+                case 'ß':
+                    builder.Append("ss");
+                    break;
+                case 'ø':
+                    builder.Append('o');
+                    break;
+                default:
+                    if (CharUnicodeInfo.GetUnicodeCategory(character) != UnicodeCategory.NonSpacingMark)
+                    {
+                        builder.Append(character);
+                    }
+
+                    break;
+            }
+        }
+
+        return builder.ToString();
+    }
 
     private static string? Validate(string? normalized)
     {
