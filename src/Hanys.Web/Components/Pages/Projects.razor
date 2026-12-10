@@ -80,7 +80,16 @@
     }
     else
     {
-        <div class="repo-grid">
+        <div class="models-grid model-section">
+            @foreach (var repository in FeaturedRepositories)
+            {
+                <div class="model-card" @key="repository.FullName">
+                    <Model3D Kind="Model3DKind.Repo" Options="RepoModel(repository)" Height="440px" Label="" />
+                </div>
+            }
+        </div>
+
+        <div class="repo-grid model-section">
             @foreach (var repository in Repositories)
             {
                 <RepositoryCard @key="repository.FullName" Repository="@repository" />
@@ -110,6 +119,35 @@
     private List<RepositoryResponse>? Repositories { get; set; }
 
     private DateTimeOffset? LastSyncedAtUtc => Repositories is { Count: > 0 } list ? list.Max(r => r.LastSyncedAtUtc) : null;
+
+    /// <summary>
+    /// Each 3D card is its own WebGL context and browsers allow only ~16 per page,
+    /// so only the pinned repositories (or the most recently pushed) get one.
+    /// </summary>
+    private IEnumerable<RepositoryResponse> FeaturedRepositories =>
+        Repositories!.Any(r => r.PinnedPosition is not null)
+            ? Repositories!.Where(r => r.PinnedPosition is not null).OrderBy(r => r.PinnedPosition).Take(6)
+            : Repositories!.OrderByDescending(r => r.PushedAtUtc).Take(4);
+
+    private RepoOptions RepoModel(RepositoryResponse repository)
+    {
+        var now = Time.GetUtcNow();
+        var latest = repository.RecentCommits.MaxBy(commit => commit.CommittedAtUtc);
+        var weeks = RepositoryFormat.RecentWeeks(repository.CommitActivity);
+        return new RepoOptions
+        {
+            Name = repository.Name,
+            Description = repository.Description,
+            Url = repository.Url,
+            Languages = [.. repository.Languages.Select(language => new RepoLanguage(language.Name, language.Percentage))],
+            LatestCommit = latest?.Message.Split('\n')[0],
+            LatestCommitWhen = latest is null ? null : RepositoryFormat.Ago(latest.CommittedAtUtc, now),
+            LastPush = repository.PushedAtUtc is { } pushed ? RepositoryFormat.Ago(pushed, now) : null,
+            Activity = RepositoryFormat.ActivitySummary(weeks),
+            Stars = repository.Stars,
+            Forks = repository.Forks,
+        };
+    }
 
     protected override async Task OnInitializedAsync()
     {

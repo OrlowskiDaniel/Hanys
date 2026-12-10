@@ -1113,3 +1113,10 @@ button.blog-category.is-active { background: var(--tone); color: var(--surface);
     .blog-card, .blog-card:hover, .blog-card:focus-within { transform: none; transition: none; }
     .blog-card-arrow { transition: none; }
 }
+
+/* Interactive 3D models (Components/Models3D, wwwroot/js/portfolio-models.js). Trial: shown alongside the existing content. */
+.model-section { margin-top: 28px; }
+.model-section > .section-heading { margin-bottom: 14px; }
+.model-card { overflow: hidden; border: 1px solid #232836; border-radius: var(--radius); background: #12151c; color: #e6e9ef; }
+.model-card:has(portfolio-model[active]) { border-color: var(--accent); }
+.models-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 20px; }

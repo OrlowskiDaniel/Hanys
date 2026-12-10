@@ -54,6 +54,12 @@ else
         </div>
     }
 
+    <section class="model-section" aria-label="Homelab in 3D">
+        <div class="model-card">
+            <Model3D Kind="Model3DKind.Homelab" Options="HomelabModel(_update.Hosts[0])" Height="560px" Label="" />
+        </div>
+    </section>
+
     @foreach (var host in _update.Hosts)
     {
         <section class="dash-host" aria-label="@host.Host">
@@ -88,6 +94,28 @@ else
     private CancellationTokenSource? _stop;
 
     protected override void OnInitialized() => _update = LiveUpdates.GetCurrent();
+
+    /// <summary>The live values as labels on the 3D tower. Updates in place when a new push arrives.</summary>
+    private HomelabOptions HomelabModel(HostMetricsUpdate host)
+    {
+        var running = _update.Containers.Where(c => c.IsRunning).Select(c => c.Service ?? c.Name).ToList();
+        List<HomelabSpec> specs =
+        [
+            new(HomelabPart.Cpu, "CPU", MonitoringFormat.Percent(host.CpuPercent), "All cores, last minute"),
+            new(HomelabPart.Memory, "Memory", MonitoringFormat.Percent(host.Memory?.UsedPercent),
+                host.Memory is { } m ? $"{MonitoringFormat.Bytes(m.UsedBytes)} of {MonitoringFormat.Bytes(m.TotalBytes)}" : null),
+            new(HomelabPart.Disk, "Disk", MonitoringFormat.Percent(host.Disk?.UsedPercent),
+                host.Disk is { } d ? $"{MonitoringFormat.Bytes(d.UsedBytes)} of {MonitoringFormat.Bytes(d.TotalBytes)}" : null),
+            new(HomelabPart.Power, "Uptime", MonitoringFormat.Duration(host.UptimeSeconds), "Since the last reboot"),
+        ];
+        if (_update.Containers.Count > 0)
+        {
+            specs.Add(new(HomelabPart.Case, "Containers", $"{running.Count} / {_update.Containers.Count} running",
+                running.Count > 3 ? string.Join(", ", running.Take(3)) + ", …" : string.Join(", ", running)));
+        }
+
+        return new HomelabOptions { Name = host.Host, CpuPercent = host.CpuPercent, Specs = specs };
+    }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {

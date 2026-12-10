@@ -29,6 +29,15 @@
     <div class="content-card"><span class="card-kicker">AUTH</span><strong>None</strong><span>Public data only</span></div>
 </section>
 
+<section class="model-section" aria-labelledby="api-model-heading">
+    <div class="section-heading">
+        <div><span class="eyebrow">In 3D</span><h2 id="api-model-heading">Click an endpoint to call it</h2></div>
+    </div>
+    <div class="model-card">
+        <Model3D Kind="Model3DKind.Api" Options="ApiModel" Height="540px" />
+    </div>
+</section>
+
 <section class="dev-section" aria-labelledby="endpoints-heading">
     <div class="section-heading">
         <div><span class="eyebrow">Try it live</span><h2 id="endpoints-heading">Endpoints</h2></div>
@@ -128,6 +137,16 @@
     private bool _copied;
 
     private string BaseUrl => Navigation.BaseUri;
+
+    /// <summary>The same endpoints as the list below. Null origin: requests go to this site.</summary>
+    private ApiOptions ApiModel => new()
+    {
+        BasePath = "/api/v1",
+        // The model's gauge is per minute and can't show "unlimited", so it always uses the configured limit.
+        RateLimit = Math.Max(1, (int)Math.Round(RateLimits.CurrentValue.PermitLimit / RateLimits.CurrentValue.Window.TotalMinutes)),
+        Endpoints = [.. _endpoints.Select(endpoint => new ApiEndpoint(
+            endpoint.Template.Split('?')[0], Description: endpoint.Summary, TryPath: endpoint.Example))],
+    };
 
     private string RateLimitText
     {
