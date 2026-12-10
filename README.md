@@ -241,7 +241,7 @@ dotnet test .\hanys.slnx
 
 Integration tests start PostgreSQL and Prometheus containers, so Docker must be running. Test layout, architecture rules, code analysis, formatting and coverage (`./scripts/test-coverage.ps1`) are described in [`docs/testing.md`](docs/testing.md).
 
-The Blazor portfolio is available at `/`, with About, Skills, Projects, and Contact pages. Its responsive navigation includes a dark/light theme toggle that follows the system preference by default and remembers the selection in browser storage. The UI currently uses project/roadmap content; live homelab metrics and contact forms are not connected yet.
+The Blazor portfolio is available at `/`, with About, Skills, Projects, Blog, and Contact pages. Its responsive navigation includes a dark/light theme toggle that follows the system preference by default and remembers the selection in browser storage. The UI currently uses project/roadmap content; live homelab metrics and contact forms are not connected yet.
 
 The ASP.NET Core host loads `appsettings.json`, the environment-specific `appsettings.{Environment}.json`, environment variables, and command-line arguments using the standard .NET configuration providers. Environment variables use double underscores for nested settings, for example `Logging__LogLevel__Default=Debug`. Do not put secrets in committed settings files.
 
@@ -290,6 +290,7 @@ dotnet ef database update --project src/Hanys.Infrastructure --startup-project s
 
 - `Project`: a portfolio entry, with a unique slug and an ordering for display.
 - `ServiceNode`: a node in the homelab topology. Nodes form a tree. The repositories load the full ancestor chain, so the domain can reject cycles; it refuses a move it cannot verify. You can't delete a node that still has children.
+- `BlogPost`: a Markdown post with a free-form category (`Programming`, `Cooking`...). It's a draft until published, and pinned posts are listed first. Write and manage posts at `/admin/blog`; readers see `/blog`, filterable by category (`/blog?category=cooking`). Raw HTML in posts is shown as text, and only http, https, mailto and relative links are kept.
 - `ServerMetric`: an immutable snapshot of CPU, memory, disk and uptime for one node. It's deleted together with its node.
 
 Entities are created through factory methods and changed through methods that enforce their rules. Invalid input throws `DomainValidationException`. The value objects are `Slug`, `Percentage` and `ResourceUsage`. Database check constraints back up the metric rules.
