@@ -1,0 +1,298 @@
+@page "/admin/blog/new"
+@page "/admin/blog/{Id:guid}"
+@using Hanys.Application.Common
+@using Hanys.Contracts.Requests
+@using Hanys.Domain.Entities
+@using Hanys.Domain.ValueObjects
+@using Hanys.Web.Components.Admin
+@inherits AdminComponentBase
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+
+<PageTitle>@(Id is null ? "New post" : "Edit post") — Admin — Hanys</PageTitle>
+
+<AdminNav Title="@(Id is null ? "New post" : "Edit post")" />
+
+@* Warns before leaving with unsaved changes, both in-app and when closing the tab. *@
+<NavigationLock ConfirmExternalNavigation="IsDirty" OnBeforeInternalNavigation="ConfirmLeaveAsync" />
+
+@if (UnexpectedError is not null)
+{
+    <p class="form-error" role="alert">@UnexpectedError</p>
+}
+
+<div class="admin-toolbar">
+    <a class="feature-link" href="/admin/blog"><span aria-hidden="true">←</span> All posts</a>
+    @if (_saved is { IsPublished: true } saved)
+    {
+        <a class="feature-link" href="@BlogFormat.PostUrl(saved.Slug)" target="_blank" rel="noopener">View live post <span aria-hidden="true">↗</span></a>
+    }
+</div>
+
+@if (_notFound)
+{
+    <div class="dash-state">
+        <span class="notice-icon" aria-hidden="true">?</span>
+        <div><strong>This post doesn't exist.</strong><p>It may have been deleted. <a class="feature-link" href="/admin/blog">Back to all posts</a></p></div>
+    </div>
+}
+else if (_form is null)
+{
+    <p class="admin-hint">Loading...</p>
+}
+else
+{
+    <EditForm Model="_form" OnSubmit="SaveAsync" FormName="admin-blog-post" class="blog-editor">
+        <section class="content-card admin-card blog-editor-meta">
+            <label class="admin-field">
+                <span>Title</span>
+                <input @bind="_form.Title" @bind:event="oninput" maxlength="@BlogPost.TitleMaxLength" placeholder="What I learned building..." />
+                <FieldError Errors="_errors" Field="title" />
+            </label>
+
+            <div class="blog-editor-row">
+                <label class="admin-field">
+                    <span>Category <small>(pick one or type a new one)</small></span>
+                    <input @bind="_form.Category" @bind:event="oninput" list="blog-categories" maxlength="@BlogPost.CategoryMaxLength" placeholder="Programming" />
+                    <datalist id="blog-categories">
+                        @foreach (var category in _categories)
+                        {
+                            <option value="@category.Name"></option>
+                        }
+                    </datalist>
+                    @if (_categories.Count > 0)
+                    {
+                        <span class="blog-editor-picks">
+                            @foreach (var category in _categories)
+                            {
+                                <button type="button" class="blog-category @BlogFormat.Tone(category.Slug) @(IsCurrentCategory(category) ? "is-active" : "")"
+                                        @onclick="() => _form.Category = category.Name">@category.Name</button>
+                            }
+                        </span>
+                    }
+                    <FieldError Errors="_errors" Field="category" />
+                </label>
+
+                <label class="admin-field">
+                    <span>Slug <small>(the URL; leave blank to use the title)</small></span>
+                    <input @bind="_form.Slug" @bind:event="oninput" maxlength="@Slug.MaxLength" placeholder="@DerivedSlug" />
+                    <small class="blog-editor-url">/blog/@(string.IsNullOrWhiteSpace(_form.Slug) ? DerivedSlug : _form.Slug.Trim().ToLowerInvariant())</small>
+                    <FieldError Errors="_errors" Field="slug" />
+                </label>
+            </div>
+
+            <label class="admin-field">
+                <span>Summary <small>(shown on the post list; @(_form.Summary?.Length ?? 0)/@BlogPost.SummaryMaxLength)</small></span>
+                <textarea @bind="_form.Summary" @bind:event="oninput" rows="2" maxlength="@BlogPost.SummaryMaxLength" placeholder="One or two sentences that make someone want to read on."></textarea>
+                <FieldError Errors="_errors" Field="summary" />
+            </label>
+
+            <div class="blog-editor-toggles">
+                <label class="blog-toggle">
+                    <input type="checkbox" @bind="_form.IsPublished" />
+                    <span><strong>Published</strong> <small>Visible on /blog. Unticked, it's a draft only you can see.</small></span>
+                </label>
+                <label class="blog-toggle">
+                    <input type="checkbox" @bind="_form.IsPinned" />
+                    <span><strong>Pinned</strong> <small>Always listed at the top.</small></span>
+                </label>
+            </div>
+        </section>
+
+        <section class="content-card admin-card blog-editor-body">
+            <div class="blog-editor-tabs" role="group" aria-label="Editor layout">
+                @foreach (var mode in Enum.GetValues<EditorMode>())
+                {
+                    <button type="button" class="admin-tab @(_mode == mode ? "active" : "")" aria-pressed="@(_mode == mode ? "true" : "false")" @onclick="() => _mode = mode">@mode</button>
+                }
+                <span class="admin-hint blog-editor-count">
+                    @(_form.Content?.Length ?? 0) / @BlogPost.ContentMaxLength · ~@BlogPost.EstimateReadingMinutes(_form.Content) min read
+                </span>
+            </div>
+
+            <div class="blog-editor-panes is-@_mode.ToString().ToLowerInvariant()">
+                <label class="admin-field blog-editor-write">
+                    <span class="visually-hidden">Content (Markdown)</span>
+                    <textarea @bind="_form.Content" @bind:event="oninput" maxlength="@BlogPost.ContentMaxLength" spellcheck="true"
+                              placeholder="Write in Markdown. # Heading, **bold**, *italic*, [link](https://...), ![image](https://...), `code`, ```fenced blocks```, > quotes, - lists, | tables |"></textarea>
+                    <FieldError Errors="_errors" Field="content" />
+                </label>
+                <div class="blog-editor-preview" aria-label="Preview">
+                    @if (string.IsNullOrWhiteSpace(_form.Content))
+                    {
+                        <p class="admin-hint">The preview shows up here as you write.</p>
+                    }
+                    else
+                    {
+                        <div class="prose">@BlogMarkdown.Render(_form.Content)</div>
+                    }
+                </div>
+            </div>
+        </section>
+
+        @if (_formError is not null)
+        {
+            <p class="form-error" role="alert">@_formError</p>
+        }
+        @if (_notice is not null && !IsDirty)
+        {
+            <p class="admin-notice" role="status">@_notice</p>
+        }
+
+        <div class="admin-actions blog-editor-actions">
+            <button type="submit" class="button button-primary" disabled="@_saving">
+                @(_saving ? "Saving..." : _form.IsPublished ? (_saved?.IsPublished == true ? "Save changes" : "Save & publish") : "Save draft")
+            </button>
+            <a class="button button-secondary" href="/admin/blog">Close</a>
+            @if (IsDirty)
+            {
+                <span class="admin-hint">Unsaved changes</span>
+            }
+        </div>
+    </EditForm>
+}
+
+@code {
+    private enum EditorMode { Write, Split, Preview }
+
+    private PostForm? _form;
+    private PostForm? _snapshot;
+    private BlogPostResponse? _saved;
+    private IReadOnlyList<BlogCategoryResponse> _categories = [];
+    private IReadOnlyDictionary<string, string[]>? _errors;
+    private string? _formError;
+    private string? _notice;
+    private bool _saving;
+    private bool _notFound;
+    private EditorMode _mode = EditorMode.Split;
+    private Guid? _loadedId;
+    private bool _loadedNew;
+
+    [Parameter] public Guid? Id { get; set; }
+
+    private bool IsDirty => _form is not null && _snapshot is not null && _form != _snapshot;
+
+    private string DerivedSlug => Slug.TryCreateFromTitle(_form?.Title, out var slug) ? slug.Value : "your-post-title";
+
+    /// <summary>
+    /// Both routes use this component, so saving a new post (which moves to its own URL) only
+    /// changes the parameter; nothing is reloaded unless the post really changed.
+    /// </summary>
+    protected override async Task OnParametersSetAsync()
+    {
+        if ((Id is null && _loadedNew) || (Id is not null && Id == _loadedId))
+        {
+            return;
+        }
+
+        _loadedId = Id;
+        _loadedNew = Id is null;
+        _notFound = false;
+        _errors = null;
+        _formError = null;
+
+        await TryAsync(async () =>
+        {
+            await InScopeAsync(async services =>
+            {
+                var blog = services.GetRequiredService<IBlogService>();
+                _categories = BlogCategories.From(await blog.ListAllAsync());
+
+                if (Id is not { } id)
+                {
+                    _saved = null;
+                    _form = new PostForm();
+                }
+                else if (await blog.GetByIdAsync(id) is { IsSuccess: true } result)
+                {
+                    _saved = result.Value;
+                    _form = PostForm.From(result.Value);
+                }
+                else
+                {
+                    _form = null;
+                    _notFound = true;
+                }
+            });
+            _snapshot = _form is null ? null : _form with { };
+        });
+    }
+
+    private bool IsCurrentCategory(BlogCategoryResponse category) =>
+        Slug.TryCreateFromTitle(_form?.Category, out var slug) && slug.Value == category.Slug;
+
+    private async Task SaveAsync()
+    {
+        if (_form is null)
+        {
+            return;
+        }
+
+        _saving = true;
+        _errors = null;
+        _formError = null;
+        _notice = null;
+        var form = _form;
+        var id = _saved?.Id;
+        await TryAsync(async () =>
+        {
+            var request = new SaveBlogPostRequest(form.Title, form.Slug, form.Summary, form.Content, form.Category, form.IsPinned, form.IsPublished);
+            var result = await InScopeAsync(services =>
+            {
+                var blog = services.GetRequiredService<IBlogService>();
+                return id is { } existing ? blog.UpdateAsync(existing, request) : blog.CreateAsync(request);
+            });
+
+            if (!result.IsSuccess)
+            {
+                _errors = result.Error.Fields;
+                _formError = result.Error.Fields is null ? result.Error.Message : "Some fields need attention.";
+                return;
+            }
+
+            _saved = result.Value;
+            _form = PostForm.From(result.Value);
+            _snapshot = _form with { };
+            _notice = _saved.IsPublished ? "Saved. The post is live." : "Saved as a draft.";
+            if (id is null)
+            {
+                // Give the new post its own URL, so a reload edits it instead of starting over.
+                _loadedId = _saved.Id;
+                _loadedNew = false;
+                Navigation.NavigateTo($"/admin/blog/{_saved.Id}", replace: true);
+            }
+        });
+        _saving = false;
+    }
+
+    private async Task ConfirmLeaveAsync(LocationChangingContext context)
+    {
+        if (IsDirty && !await JS.InvokeAsync<bool>("confirm", "You have unsaved changes. Leave anyway?"))
+        {
+            context.PreventNavigation();
+        }
+    }
+
+    /// <summary>A record, so comparing it with the last saved values tells whether anything changed.</summary>
+    private sealed record PostForm
+    {
+        public string? Title { get; set; }
+        public string? Slug { get; set; }
+        public string? Summary { get; set; }
+        public string? Content { get; set; }
+        public string? Category { get; set; }
+        public bool IsPinned { get; set; }
+        public bool IsPublished { get; set; }
+
+        public static PostForm From(BlogPostResponse post) => new()
+        {
+            Title = post.Title,
+            Slug = post.Slug,
+            Summary = post.Summary,
+            Content = post.Content,
+            Category = post.Category,
+            IsPinned = post.IsPinned,
+            IsPublished = post.IsPublished
+        };
+    }
+}
