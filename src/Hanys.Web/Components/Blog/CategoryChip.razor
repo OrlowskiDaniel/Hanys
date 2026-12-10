@@ -1,0 +1,17 @@
+@* A category label in its own color. A link to the filtered list unless Linked is false. *@
+@if (Linked)
+{
+    <a class="blog-category @BlogFormat.Tone(Slug)" href="@BlogFormat.CategoryUrl(Slug)">@Name</a>
+}
+else
+{
+    <span class="blog-category @BlogFormat.Tone(Slug)">@Name</span>
+}
+
+@code {
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+
+    [Parameter, EditorRequired] public string Slug { get; set; } = "";
+
+    [Parameter] public bool Linked { get; set; } = true;
+}

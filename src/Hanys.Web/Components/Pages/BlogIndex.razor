@@ -1,0 +1,154 @@
+@page "/blog"
+@inject IBlogService BlogService
+@inject ILogger<BlogIndex> Logger
+
+<PageTitle>@(ActiveCategory is { } active ? $"{active.Name} — Blog" : "Blog") — Hanys</PageTitle>
+<HeadContent><meta name="description" content="Ideas, projects, research notes and everything else, from programming to cooking." /></HeadContent>
+
+<section class="page-intro page-intro-row">
+    <div>
+        <span class="eyebrow">Notes &amp; writing</span>
+        <h1>Ideas, builds &amp; <span>everything else.</span></h1>
+        <p>Project write-ups, research notes and half-baked ideas, plus whatever else I'm into: cooking, the homelab, life.</p>
+    </div>
+    @if (_posts is { Count: > 0 } all)
+    {
+        <span class="project-count"><strong>@all.Count.ToString("00")</strong> @(all.Count == 1 ? "POST" : "POSTS")</span>
+    }
+</section>
+
+@if (_failed)
+{
+    <div class="dash-state is-error" role="alert">
+        <span class="notice-icon" aria-hidden="true">!</span>
+        <div><strong>The blog couldn't be loaded.</strong><p>Something went wrong on our side. Please try again in a moment.</p></div>
+    </div>
+}
+else if (_posts is null)
+{
+    <div class="dash-state" role="status">
+        <span class="loading-spinner" aria-hidden="true"></span>
+        <div><strong>Loading posts…</strong></div>
+    </div>
+}
+else if (_posts.Count == 0)
+{
+    <div class="dash-state">
+        <span class="notice-icon" aria-hidden="true">✎</span>
+        <div><strong>Nothing here yet.</strong><p>The first post is on its way. Check back soon.</p></div>
+    </div>
+}
+else
+{
+    <div class="blog-toolbar">
+        <nav class="blog-filters" aria-label="Filter posts by category">
+            <a class="blog-filter @(ActiveCategory is null ? "is-active" : "")" href="/blog" aria-current="@(ActiveCategory is null ? "page" : null)">
+                All <small>@_posts.Count</small>
+            </a>
+            @foreach (var category in _categories)
+            {
+                var active = category.Slug == ActiveCategory?.Slug;
+                <a class="blog-filter @BlogFormat.Tone(category.Slug) @(active ? "is-active" : "")" href="@BlogFormat.CategoryUrl(category.Slug)" aria-current="@(active ? "page" : null)">
+                    <i aria-hidden="true"></i>@category.Name <small>@category.PostCount</small>
+                </a>
+            }
+        </nav>
+        <label class="blog-search">
+            <span aria-hidden="true">&gt;</span>
+            <span class="visually-hidden">Search posts</span>
+            <input type="search" placeholder="search posts_" @bind="_search" @bind:event="oninput" autocomplete="off" />
+        </label>
+    </div>
+
+    @if (CategoryFilter is not null && ActiveCategory is null)
+    {
+        <div class="dash-state">
+            <span class="notice-icon" aria-hidden="true">?</span>
+            <div><strong>No category called “@CategoryFilter”.</strong><p><a class="feature-link" href="/blog">Show all posts</a></p></div>
+        </div>
+    }
+    else if (Visible.Count == 0)
+    {
+        <div class="dash-state">
+            <span class="notice-icon" aria-hidden="true">∅</span>
+            <div><strong>No posts match “@_search.Trim()”.</strong><p>Try another word, or clear the search.</p></div>
+        </div>
+    }
+    else
+    {
+        var pinned = Visible.Where(post => post.IsPinned).ToList();
+        var rest = Visible.Where(post => !post.IsPinned).ToList();
+
+        @if (pinned.Count > 0)
+        {
+            <section class="blog-section" aria-labelledby="pinned-heading">
+                <h2 class="blog-section-title" id="pinned-heading"><span aria-hidden="true">▲</span> Pinned</h2>
+                <div class="blog-grid is-pinned">
+                    @foreach (var post in pinned)
+                    {
+                        <BlogPostCard @key="post.Id" Post="post" />
+                    }
+                </div>
+            </section>
+        }
+
+        @if (rest.Count > 0)
+        {
+            <section class="blog-section" aria-labelledby="latest-heading">
+                <h2 class="blog-section-title" id="latest-heading">
+                    @(ActiveCategory is { } active ? active.Name : "Latest posts")
+                </h2>
+                <div class="blog-grid">
+                    @foreach (var post in rest)
+                    {
+                        <BlogPostCard @key="post.Id" Post="post" />
+                    }
+                </div>
+            </section>
+        }
+    }
+}
+
+@code {
+    private IReadOnlyList<BlogPostSummaryResponse>? _posts;
+    private IReadOnlyList<BlogCategoryResponse> _categories = [];
+    private string _search = "";
+    private bool _failed;
+
+    /// <summary>The category slug from <c>/blog?category=cooking</c>, so a filtered list can be shared.</summary>
+    [SupplyParameterFromQuery(Name = "category")]
+    public string? CategoryFilter { get; set; }
+
+    private BlogCategoryResponse? ActiveCategory =>
+        CategoryFilter is { } filter ? _categories.FirstOrDefault(category => string.Equals(category.Slug, filter, StringComparison.OrdinalIgnoreCase)) : null;
+
+    /// <summary>The posts that pass the category filter and the search, pinned ones still first.</summary>
+    private List<BlogPostSummaryResponse> Visible
+    {
+        get
+        {
+            var search = _search.Trim();
+            return (_posts ?? [])
+                .Where(post => ActiveCategory is not { } category || post.CategorySlug == category.Slug)
+                .Where(post => search.Length == 0
+                    || post.Title.Contains(search, StringComparison.OrdinalIgnoreCase)
+                    || post.Summary.Contains(search, StringComparison.OrdinalIgnoreCase)
+                    || post.Category.Contains(search, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _posts = await BlogService.ListPublishedAsync();
+            _categories = BlogCategories.From(_posts);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            Logger.LogError(exception, "Loading blog posts failed");
+            _failed = true;
+        }
+    }
+}
