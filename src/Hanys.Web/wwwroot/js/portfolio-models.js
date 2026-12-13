@@ -1,7 +1,7 @@
 /*  portfolio-models.js
     Interactive 3D models as a web component:  <portfolio-model model="...">
     Works on static SSR pages and interactive Blazor pages, and survives enhanced navigation.
-    Models: earth, computer, keyboard, rack, repo, api, csharp, homelab
+    Models: earth, computer, keyboard, rack, repo, api, csharp, homelab, dactyl
     Optional attributes:
       label   text of the badge in the top-left corner ("" hides it)
       config  JSON with per-model options (see the Blazor Model3D component, or the comments below)
@@ -1661,12 +1661,395 @@ function buildHomelab(host, cfg) {
 }
 
 /* ============================================================
+   9. DACTYL MANUFORM: my hand-built split keyboard
+   The case is the real printed model (wwwroot/models/dactyl, CC BY-SA 4.0).
+   The keys are placed with the same maths as the generator (dactyl.clj in
+   github.com/OrlowskiDaniel/CMD-dactyl-manuform), so each cap sits in its switch hole.
+   Units are millimetres with Z up, like the generator; the whole thing is scaled and turned Y-up at the end.
+   ============================================================ */
+const DACTYL = (() => {
+  const a = Math.PI / 12, b = Math.PI / 36;              // column and row curvature
+  const centerRow = 2, centerCol = 4, tent = Math.PI / 12, zOffset = 11;
+  const mountW = 14.15 + 3.2, mountH = 14.15 + 2.7, capTop = 4 + 12.7;
+  const rowR = (mountH + 1) / 2 / Math.sin(a / 2) + capTop;
+  const colR = (mountW + 2.5) / 2 / Math.sin(b / 2) + capTop;
+  const colOffset = c => c <= 1 ? [0, -2, 0] : c === 3 ? [0, 2.82, -4.5] : c >= 5 ? [0, -12, 5.64] : [0, 0, 0];
+  const T = (x, y, z) => new THREE.Matrix4().makeTranslation(x, y, z);
+  const Rx = t => new THREE.Matrix4().makeRotationX(t), Ry = t => new THREE.Matrix4().makeRotationY(t), Rz = t => new THREE.Matrix4().makeRotationZ(t);
+  const chain = steps => steps.reduce((m, s) => m.premultiply(s), new THREE.Matrix4());
+
+  function keyMatrix(col, row) {
+    const wide = col === 6 && row <= 3 ? 4.7625 : 0; // the outer column uses 1.5u caps on rows 0-3
+    return chain([T(wide, 0, -rowR), Rx(a * (centerRow - row)), T(0, 0, rowR), T(0, 0, -colR),
+      Ry(b * (centerCol - col)), T(0, 0, colR), T(...colOffset(col)), Ry(tent), T(0, 0, zOffset)]);
+  }
+  const origin = new THREE.Vector3(mountW / 2, -mountH / 2, 0).applyMatrix4(keyMatrix(2, 3)).add(new THREE.Vector3(6, -3, 7));
+  const D = Math.PI / 180;
+  const thumb = (rx, ry, rz, x, y, z) => chain([Rx(rx * D), Ry(ry * D), Rz(rz * D), T(origin.x + x, origin.y + y, origin.z + z)]);
+  const THUMBS = {
+    tr: thumb(10, -23, 10, -12, -16, 3), tl: thumb(10, -23, 10, -32, -15, -2),
+    mr: thumb(-6, -34, 48, -29, -40, -13), ml: thumb(6, -34, 40, -51, -25, -12),
+    br: thumb(-16, -33, 54, -37.8, -55.3, -25.3), bl: thumb(-4, -35, 52, -56.3, -43.3, -23.5),
+  };
+
+  // Legends as on my keycaps. Column 0 is the inner column (next to the thumbs), column 6 the outer one.
+  // [legend, event.code, character, shifted character]. Legends: "a" one symbol, "!\n1" shifted over plain, or a word / icon name.
+  const K = (legend, code = null, ch = null, sh = null) => ({ legend, code, ch, sh });
+  const L = c => K(c, 'Key' + c, c.toLowerCase(), c);
+  const N = (d, s) => K(`${s}\n${d}`, 'Digit' + d, d, s);
+  const left = {
+    rows: [
+      [K('◯'), N('5', '%'), N('4', '$'), N('3', '#'), N('2', '@'), N('1', '!'), K('+\n=', 'Equal', '=', '+')],
+      [K('*', null, '*', '*'), L('T'), L('R'), L('E'), L('W'), L('Q'), K('TAB', 'Tab', '    ')],
+      [K('-', null, '-', '_'), L('G'), L('F'), L('D'), L('S'), L('A'), K('FUNC')],
+      [null, L('B'), L('V'), L('C'), L('X'), L('Z'), K('SHIFT', 'ShiftLeft')],
+      [null, null, null, K('▶', 'ArrowRight'), K('◀', 'ArrowLeft'), K('ESC', 'Escape'), K('~', 'Backquote', '`', '~')],
+    ],
+    thumbs: { tr: K('⌫', 'Backspace'), tl: K('DEL', 'Delete'), mr: K('CTRL', 'ControlLeft'), ml: K('ALT', 'AltLeft'), br: K('HOME', 'Home'), bl: K('END', 'End') },
+  };
+  const right = {
+    rows: [
+      [K('icon:hat'), N('6', '^'), N('7', '&'), N('8', '*'), N('9', '('), N('0', ')'), K('_\n-', 'Minus', '-', '_')],
+      [K('icon:mustache'), L('Y'), L('U'), L('I'), L('O'), L('P'), K('|\n\\', 'Backslash', '\\', '|')],
+      [K('icon:bowtie'), L('H'), L('J'), L('K'), L('L'), K(':\n;', 'Semicolon', ';', ':'), K('"\n\'', 'Quote', "'", '"')],
+      [null, L('N'), L('M'), K('<\n,', 'Comma', ',', '<'), K('>\n.', 'Period', '.', '>'), K('?\n/', 'Slash', '/', '?'), K('SHIFT', 'ShiftRight')],
+      [null, null, null, K('▲', 'ArrowUp'), K('▼', 'ArrowDown'), K('{\n[', 'BracketLeft', '[', '{'), K('}\n]', 'BracketRight', ']', '}')],
+    ],
+    thumbs: { tr: K('icon:space', 'Space', ' '), tl: K('icon:cane', 'Enter'), mr: K('FUNC'), ml: K('WIN', 'MetaLeft'), br: K('PGDN', 'PageDown'), bl: K('PGUP', 'PageUp') },
+  };
+  return { keyMatrix, THUMBS, left, right };
+})();
+
+// Both case files load once per page and are shared by every Dactyl on it
+let dactylFiles = null;
+function loadDactylFiles(cfg) {
+  const url = (p, fallback) => p ?? new URL(fallback, import.meta.url).href;
+  dactylFiles ??= (async () => {
+    const { STLLoader } = await import('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/loaders/STLLoader.js/+esm');
+    const loader = new STLLoader();
+    const [shell, plate] = await Promise.all([
+      loader.loadAsync(url(cfg.caseUrl, '../models/dactyl/right.stl')),
+      loader.loadAsync(url(cfg.plateUrl, '../models/dactyl/bottom_plate.stl')),
+    ]);
+    // Move both into the generator's coordinates (the slicer had moved them onto its bed and cut 1 mm off the bottom)
+    shell.translate(-164.23, -170.92, 1);
+    plate.scale(-1, 1, 1); plate.translate(-16.67, -10.91, 1); // the plate file is the left one
+    return { shell, plate };
+  })();
+  dactylFiles.catch(() => { dactylFiles = null; }); // allow a retry on the next model
+  return dactylFiles;
+}
+
+// Deep, muted "thock" of a lubed linear switch (Gateron Oil King) bottoming out in a printed case.
+// Built from filtered noise and a falling sine, then sent through a tiny case "room" for body.
+let thockBus;
+function thockOut(ctx) {
+  if (thockBus?.ctx === ctx) return thockBus;
+  const input = ctx.createGain(); input.gain.value = 0.7;
+  const noise = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.2), ctx.sampleRate);
+  noise.getChannelData(0).forEach((_, i, d) => { d[i] = Math.random() * 2 - 1; });
+  const tone = ctx.createBiquadFilter(); tone.type = 'lowpass'; tone.frequency.value = 3800; tone.Q.value = 0.4;
+  const room = ctx.createConvolver();
+  const len = Math.floor(ctx.sampleRate * 0.09), ir = ctx.createBuffer(2, len, ctx.sampleRate);
+  for (let ch = 0; ch < 2; ch++) {
+    const d = ir.getChannelData(ch); let lp = 0;
+    for (let i = 0; i < len; i++) { lp += ((Math.random() * 2 - 1) - lp) * 0.18; d[i] = lp * Math.exp(-i / (ctx.sampleRate * 0.016)); }
+  }
+  room.buffer = ir;
+  const wet = ctx.createGain(); wet.gain.value = 0.9;
+  const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 3;
+  input.connect(tone); tone.connect(comp); tone.connect(room).connect(wet).connect(comp); comp.connect(ctx.destination);
+  thockBus = { ctx, input, noise };
+  return thockBus;
+}
+function noiseBurst(ctx, t, { type = 'bandpass', freq, q = 1, gain, decay, out }) {
+  const n = ctx.createBufferSource(); n.buffer = thockBus.noise;
+  const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(gain, t + 0.002); g.gain.exponentialRampToValueAtTime(0.0001, t + decay);
+  n.connect(f).connect(g).connect(out); n.start(t); n.stop(t + decay + 0.01);
+}
+function thock(isDown, { pitch = 1, big = false, vol = 1 } = {}) {
+  const ctx = audio(), t = ctx.currentTime, out = thockOut(ctx).input;
+  const r = pitch * (0.95 + Math.random() * 0.1) * (big ? 0.82 : 1);
+  if (isDown) {
+    noiseBurst(ctx, t, { freq: 240 * r, q: 1.8, gain: 1.1 * vol, decay: big ? 0.11 : 0.075, out });            // hollow body of the case
+    noiseBurst(ctx, t, { type: 'lowpass', freq: 1500 * r, q: 0.7, gain: 0.45 * vol, decay: 0.022, out });     // muted plastic contact
+    const o = ctx.createOscillator(), g = ctx.createGain(), f = (big ? 110 : 140) * r;                          // low thump
+    o.type = 'sine';
+    o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * 0.55, t + 0.06);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.85 * vol, t + 0.003); g.gain.exponentialRampToValueAtTime(0.0001, t + (big ? 0.12 : 0.085));
+    o.connect(g).connect(out); o.start(t); o.stop(t + 0.14);
+  } else { // the softer "tock" of the stem returning to the top
+    noiseBurst(ctx, t, { freq: 520 * r, q: 1.4, gain: 0.32 * vol, decay: 0.035, out });
+    noiseBurst(ctx, t, { type: 'lowpass', freq: 2200 * r, q: 0.7, gain: 0.12 * vol, decay: 0.012, out });
+  }
+}
+
+// A recorded Mechvibes sound pack: one audio file plus config.json mapping each event.code to a
+// [start, end] slice in milliseconds. Decoded once per page with an OfflineAudioContext, so it is
+// ready before the first click (a normal AudioContext may only start after a user gesture).
+const soundPacks = {};
+function loadSoundPack(base) {
+  soundPacks[base] ??= (async () => {
+    const config = await (await fetch(new URL('config.json', base))).json();
+    if (config.definition_method !== 'single') throw new Error(`unsupported sound pack "${config.definition_method}"`);
+    const bytes = await (await fetch(new URL(config.audio_file, base))).arrayBuffer();
+    const buffer = await new OfflineAudioContext(1, 1, 48000).decodeAudioData(bytes);
+    const slice = t => ({ start: t[0] / 1000, length: (t[1] - t[0]) / 1000 });
+    const byCode = {}, all = new Map();
+    for (const [code, def] of Object.entries(config.definitions ?? {})) {
+      const t = def.timing?.[0];
+      if (t) { byCode[code] = slice(t); all.set(t.join(), byCode[code]); }
+    }
+    return { buffer, byCode, all: [...all.values()], volume: config.options?.recommended_volume ?? 1 };
+  })();
+  soundPacks[base].catch(() => delete soundPacks[base]);
+  return soundPacks[base];
+}
+function playSlice(pack, s, vol = 1) {
+  const ctx = audio(), src = ctx.createBufferSource(), g = ctx.createGain();
+  src.buffer = pack.buffer; g.gain.value = 0.9 * pack.volume * vol;
+  src.connect(g).connect(ctx.destination);
+  src.start(ctx.currentTime, s.start, s.length);
+}
+
+function drawLegend(g, legend, w, h, fg) {
+  g.fillStyle = fg; g.strokeStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle';
+  const cx = w / 2, cy = h / 2, u = Math.min(w, h);
+  if (legend.startsWith('icon:')) {
+    const icon = legend.slice(5);
+    g.lineCap = g.lineJoin = 'round';
+    g.save(); g.translate(cx, cy); g.scale(u / 100, u / 100);
+    if (icon === 'hat') {
+      g.fillRect(-16, -26, 32, 34);
+      g.beginPath(); g.ellipse(0, 10, 30, 7, 0, 0, Math.PI * 2); g.fill();
+      g.fillStyle = 'rgba(255,255,255,.18)'; g.fillRect(-16, 0, 32, 5);
+    } else if (icon === 'mustache') {
+      for (const s of [-1, 1]) {
+        g.beginPath(); g.moveTo(0, -4);
+        g.bezierCurveTo(s * 10, -16, s * 26, -8, s * 30, 4);
+        g.bezierCurveTo(s * 34, 12, s * 40, 6, s * 38, -2);
+        g.bezierCurveTo(s * 42, 14, s * 26, 18, s * 16, 8);
+        g.bezierCurveTo(s * 10, 3, s * 4, 4, 0, 6); g.fill();
+      }
+    } else if (icon === 'bowtie') {
+      g.beginPath(); g.moveTo(-6, 0); g.lineTo(-32, -18); g.lineTo(-30, 18); g.closePath(); g.fill();
+      g.beginPath(); g.moveTo(6, 0); g.lineTo(32, -18); g.lineTo(30, 18); g.closePath(); g.fill();
+      g.beginPath(); g.ellipse(0, 0, 8, 10, 0, 0, Math.PI * 2); g.fill();
+    } else if (icon === 'cane') {
+      g.lineWidth = 6;
+      g.beginPath(); g.moveTo(8, 30); g.lineTo(8, -14); g.arc(-6, -14, 14, 0, Math.PI, true); g.stroke();
+    } else if (icon === 'space') {
+      g.lineWidth = 5;
+      g.beginPath(); g.moveTo(-24, -6); g.lineTo(-24, 6); g.lineTo(24, 6); g.lineTo(24, -6); g.stroke();
+    }
+    g.restore();
+  } else if (legend.includes('\n')) {
+    const [top, bottom] = legend.split('\n');
+    g.font = `500 ${Math.round(u * 0.33)}px ${SANS}`;
+    g.fillText(top, cx, cy - u * 0.21); g.fillText(bottom, cx, cy + u * 0.23);
+  } else if ([...legend].length === 1) {
+    g.font = `500 ${Math.round(u * (/[A-Z]/.test(legend) ? 0.62 : 0.5))}px ${SANS}`;
+    g.fillText(legend, cx, cy + u * 0.03);
+  } else {
+    g.font = `500 ${Math.round(u * (legend.length > 4 ? 0.23 : 0.27))}px ${SANS}`;
+    g.fillText(legend, cx, cy);
+  }
+}
+
+// A cap with a straight skirt that tapers towards a smaller top, like the uniform-profile caps on mine
+function capGeometry(w, d, h, topW, topD) {
+  const geo = new RoundedBoxGeometry(w, h, d, 3, 1.3);
+  const p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const t = (p.getY(i) + h / 2) / h, k = t * t;
+    p.setX(i, p.getX(i) * (1 + (topW / w - 1) * k));
+    p.setZ(i, p.getZ(i) * (1 + (topD / d - 1) * k));
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function buildDactyl(host, cfg) {
+  const v = makeViewer(host, { camPos: [0, 9.5, 10.5], target: [0, 0.9, 0.2], fov: 35, fit: [17, 10], maxPolar: Math.PI * 0.92 });
+  const { scene, controls, renderer } = v;
+  addLights(scene, 0.9);
+  studioLight(v);
+  shadowDisc(scene, 10, -0.07);
+
+  const typedEl = v.el.querySelector('.typed');
+  let typed = '';
+  const showTyped = () => { typedEl.textContent = typed.slice(-70); };
+
+  // Slow turntable until someone drags it; it starts again a few seconds after they let go
+  controls.autoRotate = cfg.autoRotate ?? true; controls.autoRotateSpeed = 0.55;
+  let resume;
+  controls.addEventListener('start', () => { controls.autoRotate = false; clearTimeout(resume); });
+  controls.addEventListener('end', () => { clearTimeout(resume); if (cfg.autoRotate ?? true) resume = setTimeout(() => controls.autoRotate = true, 6000); });
+  v.ac.signal.addEventListener('abort', () => clearTimeout(resume));
+
+  const S = 0.04, GAP = 48;               // millimetres to scene units; space between the halves
+  const root = new THREE.Group();
+  root.scale.setScalar(S);
+  root.rotation.x = -Math.PI / 2;         // generator Z-up to three.js Y-up
+  root.position.z = -21 * S;              // centre front to back
+  scene.add(root);
+
+  const caseMat = std(cfg.caseColor ?? 0x111215, { roughness: 0.58, metalness: 0.05, envMapIntensity: 0.45 });
+  const plateMat = std(0x0f1012, { roughness: 0.35, metalness: 0.1, side: THREE.DoubleSide });
+  const capColor = cfg.capColor ?? '#464a51', legendColor = cfg.legendColor ?? '#1c1e22';
+  const capMat = std(capColor, { roughness: 0.72, envMapIntensity: 0.22 });
+  const housingMat = std(0x0c0d10, { roughness: 0.5 });
+  const housingGeo = new THREE.BoxGeometry(14, 14, 6);
+  const CAP_H = 8.5, CAP_BASE = 10.8, TRAVEL = 4; // caps sit on the switches; Oil Kings travel 4 mm
+
+  const geoCache = {};
+  const capGeo = (w, d) => geoCache[`${w}x${d}`] ??= capGeometry(w, d, CAP_H, w - 5.2, d - 5.2);
+  const keys = [], keyByCode = {}, pickables = [];
+
+  function legendMesh(legend, w, d, mirrored) {
+    const pw = w - 8, pd = d - 8, ppm = 14; // fits inside the flat top; pixels per millimetre
+    const tex = canvasTexture(Math.round(pw * ppm), Math.round(pd * ppm), (g, cw, ch) => drawLegend(g, legend, cw, ch, legendColor));
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(pw, pd), new THREE.MeshStandardMaterial({ map: tex, transparent: true, depthWrite: false, roughness: 0.72, envMapIntensity: 0.22 }));
+    m.position.z = CAP_H + 0.03;
+    if (mirrored) m.scale.x = -1;          // the left half is a mirror image, the text must not be
+    return m;
+  }
+
+  function addKey(half, mirrored, spec, matrix, w, d, label) {
+    if (!spec) return;
+    const holder = new THREE.Group();
+    holder.matrixAutoUpdate = false; holder.matrix.copy(matrix);
+    const housing = new THREE.Mesh(housingGeo, housingMat); housing.position.z = 7;
+    const cap = new THREE.Group(); cap.position.z = CAP_BASE;
+    const body = new THREE.Mesh(capGeo(w, d), capMat);
+    body.rotation.x = Math.PI / 2; body.position.z = CAP_H / 2;   // geometry is Y-up, the key's local space is Z-up
+    const top = legendMesh(spec.legend, w, d, mirrored);
+    cap.add(body, top); holder.add(housing, cap); half.add(holder);
+    // Tone varies a little across the board, like a real case: outer keys a touch brighter, thumbs deeper
+    const pos = new THREE.Vector3().applyMatrix4(matrix);
+    const k = { ...spec, cap, label, y: 0, down: false, big: w > 20 || d > 20, pitch: 0.94 + Math.min(0.14, Math.abs(pos.x + 20) / 700) };
+    body.userData.key = top.userData.key = k;
+    pickables.push(body, top); keys.push(k);
+    if (k.code) keyByCode[k.code] = k;
+  }
+
+  function buildHalf(layout, mirrored, name) {
+    const half = new THREE.Group();
+    half.position.x = mirrored ? -(99 + GAP / 2) : 99 + GAP / 2;
+    half.scale.x = mirrored ? -1 : 1;
+    root.add(half);
+    layout.rows.forEach((row, r) => row.forEach((spec, c) => {
+      const w = c === 6 && r <= 3 ? 27.8 : 18.2;
+      addKey(half, mirrored, spec, DACTYL.keyMatrix(c, r), w, 18.2, name);
+    }));
+    for (const [id, spec] of Object.entries(layout.thumbs)) {
+      const tall = id === 'tr' || id === 'tl'; // the two 1.5u thumb keys stand upright
+      addKey(half, mirrored, spec, DACTYL.THUMBS[id], 18.2, tall ? 27.8 : 18.2, name);
+    }
+    return half;
+  }
+  const halves = [buildHalf(DACTYL.left, true, 'left'), buildHalf(DACTYL.right, false, 'right')];
+
+  const caseParts = [];
+  loadDactylFiles(cfg).then(({ shell, plate }) => {
+    if (v.ac.signal.aborted) return;
+    halves.forEach((half, i) => {
+      const s = new THREE.Mesh(shell, caseMat), p = new THREE.Mesh(plate, plateMat);
+      s.userData.tip = `3D-printed case · ${i ? 'right' : 'left'} half`;
+      p.userData.tip = 'Bottom plate';
+      half.add(s, p); caseParts.push(s, p);
+    });
+  }).catch(e => console.warn('<portfolio-model model="dactyl">: could not load the case', e));
+
+  // Sound: the recorded pack once it has loaded (each key gets its own recording, keys the pack does not
+  // know get a fixed one of the others), the synthesized thock until then or if it cannot load
+  let pack = null;
+  if (cfg.soundPack !== false) {
+    loadSoundPack(cfg.soundPack ?? new URL('../sounds/mchose-k99/', import.meta.url).href).then(p => {
+      if (v.ac.signal.aborted || !p.all.length) return;
+      keys.forEach((k, i) => { k.sample = p.byCode[k.code] ?? p.all[(i * 7) % p.all.length]; });
+      pack = p;
+    }).catch(e => console.warn('<portfolio-model model="dactyl">: sound pack not loaded, using the built-in sound', e));
+  }
+
+  // Typing
+  const shiftDown = () => keyByCode.ShiftLeft?.down || keyByCode.ShiftRight?.down;
+  function type(k, char) {
+    if (k.code === 'Backspace') typed = typed.slice(0, -1);
+    else if (k.code === 'Enter') typed = '';
+    else if (char) typed += char;
+    else if (k.ch) typed += shiftDown() ? k.sh ?? k.ch.toUpperCase() : k.ch;
+    else return;
+    showTyped();
+  }
+  function press(k, char) {
+    if (k.down) return;
+    k.down = true;
+    controls.autoRotate = false; clearTimeout(resume);
+    if (cfg.autoRotate ?? true) resume = setTimeout(() => controls.autoRotate = true, 6000);
+    if (pack) playSlice(pack, k.sample); else thock(true, k);
+    type(k, char);
+  }
+  function release(k) {
+    if (!k.down) return;
+    k.down = false;
+    if (!pack) thock(false, k); // the recorded pack has one sound per keystroke, played on the way down
+
+  }
+
+  let mouseKey = null;
+  renderer.domElement.addEventListener('pointerdown', e => {
+    const hit = v.pick(e, pickables);
+    if (!hit) return;
+    mouseKey = hit.object.userData.key;
+    controls.enabled = false;
+    press(mouseKey);
+  }, { signal: v.ac.signal });
+  window.addEventListener('pointerup', () => {
+    if (mouseKey) { release(mouseKey); mouseKey = null; controls.enabled = true; }
+  }, { signal: v.ac.signal });
+
+  const nice = k => {
+    const l = k.legend.startsWith('icon:') ? { hat: 'Hat (macro)', mustache: 'Moustache (macro)', bowtie: 'Bow tie (macro)', cane: 'Enter', space: 'Space' }[k.legend.slice(5)]
+      : k.legend.replace('\n', ' ');
+    return `${l} · Gateron Oil King`;
+  };
+  v.onHover = e => {
+    const hit = v.pick(e, [...pickables, ...caseParts]);
+    const k = hit?.object.userData.key;
+    renderer.domElement.style.cursor = k ? 'pointer' : '';
+    v.showTip(e, k ? nice(k) : hit?.object.userData.tip ?? '');
+  };
+
+  // Your own keyboard, while the card is focused (click it first)
+  v.onKey = e => {
+    const k = keyByCode[e.code];
+    const modifier = /Control|Meta|Alt|Shift/.test(e.code);
+    if (!k || !modifier && (e.ctrlKey || e.metaKey || e.altKey)) return;
+    e.preventDefault();
+    if (e.repeat) { if (k.code === 'Backspace') type(k); return; }
+    press(k, e.key.length === 1 ? e.key : null);
+  };
+  v.onKeyUp = e => { const k = keyByCode[e.code]; if (k) release(k); };
+
+  v.update = dt => {
+    const t = Math.min(1, dt * 38);
+    for (const k of keys) {
+      k.y += ((k.down ? -TRAVEL : 0) - k.y) * t;
+      k.cap.position.z = CAP_BASE + k.y;
+    }
+  };
+}
+
+/* ============================================================
    The <portfolio-model> element
    ============================================================ */
 const BUILDERS = { earth: buildEarth, computer: buildComputer, keyboard: buildKeyboard, rack: buildRack,
-  repo: buildRepo, api: buildApi, csharp: buildCsharp, homelab: buildHomelab };
+  repo: buildRepo, api: buildApi, csharp: buildCsharp, homelab: buildHomelab, dactyl: buildDactyl };
 const LABELS = { earth: 'Network globe', computer: 'Retro PC', keyboard: 'Mechanical keyboard', rack: 'Server rack',
-  repo: 'Repository', api: 'Public API', csharp: 'C#', homelab: 'Homelab' };
+  repo: 'Repository', api: 'Public API', csharp: 'C#', homelab: 'Homelab', dactyl: 'Dactyl Manuform' };
 const CSS = `
   :host { display:block; position:relative; height:460px; }
   .view { position:absolute; inset:0; overflow:hidden; border-radius:inherit; cursor:grab; touch-action:none; }
@@ -1720,7 +2103,7 @@ class PortfolioModel extends HTMLElement {
     catch (e) { console.warn('<portfolio-model>: "config" is not valid JSON', e); }
     // Shadow DOM keeps the canvas away from Blazor's DOM updates and keeps the styles separate from your site's CSS
     const root = this.shadowRoot ?? this.attachShadow({ mode: 'open' });
-    root.innerHTML = `<style>${CSS}</style><div class="view"><span class="badge"></span><div class="tip"></div>${kind === 'keyboard' ? '<div class="typed"></div>' : ''}</div>`;
+    root.innerHTML = `<style>${CSS}</style><div class="view"><span class="badge"></span><div class="tip"></div>${kind === 'keyboard' || kind === 'dactyl' ? '<div class="typed"></div>' : ''}</div>`;
     root.querySelector('.badge').textContent = this.getAttribute('label') ?? LABELS[kind];
     this.view = root.querySelector('.view');
     build(this, cfg);

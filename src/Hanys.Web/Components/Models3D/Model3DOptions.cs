@@ -1,7 +1,7 @@
 namespace Hanys.Web.Components.Models3D;
 
 /// <summary>Which 3D model a <see cref="Model3D"/> shows.</summary>
-public enum Model3DKind { Earth, Computer, Keyboard, Rack, Repo, Api, CSharp, Homelab }
+public enum Model3DKind { Earth, Computer, Keyboard, Rack, Repo, Api, CSharp, Homelab, Dactyl }
 
 /// <summary>Options for <see cref="Model3DKind.Computer"/>: the retro PC terminal.</summary>
 public sealed record TerminalOptions
