@@ -1124,4 +1124,3 @@ button.blog-category.is-active { background: var(--tone); color: var(--surface);
 .about-build-credit { margin-top: 18px !important; margin-bottom: 0 !important; font-size: 10.5px !important; line-height: 1.7 !important; }
 .about-build-credit + .about-build-credit { margin-top: 6px !important; }
 .about-build-credit a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
-.models-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 20px; }

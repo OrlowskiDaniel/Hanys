@@ -59,6 +59,18 @@ public sealed class RepositoriesTests : BunitContext
     }
 
     [Fact]
+    public void Shows_only_the_first_pinned_repository_as_a_3D_model()
+    {
+        _queries.Repositories = [Repo("hanys"), Repo("pinned-two", pinned: 2), Repo("pinned-one", pinned: 1)];
+
+        var page = Render<Projects>();
+
+        var model = Assert.Single(page.FindAll("portfolio-model"));
+        Assert.Contains("\"name\":\"pinned-one\"", model.GetAttribute("config"));
+        Assert.Equal(3, page.FindAll(".repo-name a").Count); // every repository still gets its card
+    }
+
+    [Fact]
     public void Shows_an_empty_state_before_the_first_sync()
     {
         var page = Render<Projects>();

@@ -80,13 +80,8 @@
     }
     else
     {
-        <div class="models-grid model-section">
-            @foreach (var repository in FeaturedRepositories)
-            {
-                <div class="model-card" @key="repository.FullName">
-                    <Model3D Kind="Model3DKind.Repo" Options="RepoModel(repository)" Height="440px" Label="" />
-                </div>
-            }
+        <div class="model-card model-section" @key="FeaturedRepository.FullName">
+            <Model3D Kind="Model3DKind.Repo" Options="RepoModel(FeaturedRepository)" Height="480px" Label="" />
         </div>
 
         <div class="repo-grid model-section">
@@ -121,13 +116,12 @@
     private DateTimeOffset? LastSyncedAtUtc => Repositories is { Count: > 0 } list ? list.Max(r => r.LastSyncedAtUtc) : null;
 
     /// <summary>
-    /// Each 3D card is its own WebGL context and browsers allow only ~16 per page,
-    /// so only the pinned repositories (or the most recently pushed) get one.
+    /// The one repository shown as a full-width 3D model above the cards: the first pinned
+    /// repository, or the most recently pushed one when nothing is pinned.
     /// </summary>
-    private IEnumerable<RepositoryResponse> FeaturedRepositories =>
-        Repositories!.Any(r => r.PinnedPosition is not null)
-            ? Repositories!.Where(r => r.PinnedPosition is not null).OrderBy(r => r.PinnedPosition).Take(6)
-            : Repositories!.OrderByDescending(r => r.PushedAtUtc).Take(4);
+    private RepositoryResponse FeaturedRepository =>
+        Repositories!.Where(r => r.PinnedPosition is not null).OrderBy(r => r.PinnedPosition).FirstOrDefault()
+            ?? Repositories!.OrderByDescending(r => r.PushedAtUtc).First();
 
     private RepoOptions RepoModel(RepositoryResponse repository)
     {
