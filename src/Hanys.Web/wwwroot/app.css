@@ -1119,4 +1119,10 @@ button.blog-category.is-active { background: var(--tone); color: var(--surface);
 .model-section > .section-heading { margin-bottom: 14px; }
 .model-card { overflow: hidden; border: 1px solid #232836; border-radius: var(--radius); background: #12151c; color: #e6e9ef; }
 .model-card:has(portfolio-model[active]) { border-color: var(--accent); }
+.about-build-layout { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(270px, .8fr); gap: 17px; align-items: start; }
+.about-build-layout .about-story strong { color: var(--ink); }
+.about-build-credit { margin-top: 18px !important; margin-bottom: 0 !important; font-size: 10.5px !important; line-height: 1.7 !important; }
+.about-build-credit + .about-build-credit { margin-top: 6px !important; }
+.about-build-credit a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+@media (max-width: 899px) { .about-build-layout { grid-template-columns: 1fr; } }
 .models-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 20px; }
