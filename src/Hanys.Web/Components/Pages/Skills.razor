@@ -35,7 +35,31 @@
     </article>
 </section>
 
+<section class="model-section" aria-labelledby="csharp-model-heading">
+    <div class="section-heading">
+        <div><span class="eyebrow">Main language</span><h2 id="csharp-model-heading">C#</h2></div>
+    </div>
+    <div class="model-card">
+        <Model3D Kind="Model3DKind.CSharp" Options="CSharp" Height="520px" />
+    </div>
+</section>
+
 <aside class="notice-banner">
     <span class="notice-icon" aria-hidden="true">✳</span>
     <p><strong>A living list.</strong> This reflects the Hanys project stack and roadmap—not a complete skills inventory. More will be added as the work takes shape.</p>
 </aside>
+
+@code {
+    private static readonly CSharpOptions CSharp = new()
+    {
+        Tagline = "C# · my main language",
+        Uses =
+        [
+            new("Web", "ASP.NET Core and Blazor, like this site", CSharpIcon.Web),
+            new("APIs", "Minimal APIs with OpenAPI", CSharpIcon.Api),
+            new("Data", "EF Core and PostgreSQL", CSharpIcon.Database),
+            new("Infrastructure", "Docker, Prometheus and a homelab agent", CSharpIcon.Cloud),
+            new("Desktop apps", "Standalone Windows apps", CSharpIcon.Desktop),
+        ],
+    };
+}

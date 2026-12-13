@@ -1,0 +1,41 @@
+@using System.Text.Json
+@using System.Text.Json.Serialization
+
+@*
+    One interactive 3D model (Three.js), drawn by wwwroot/js/portfolio-models.js.
+    That script must be loaded once in App.razor.
+
+    The model runs entirely in the browser, so this component needs no render mode:
+    it works on static SSR pages (no SignalR circuit) and inside interactive pages.
+    When Options change in an interactive page, the model rebuilds with the new options.
+*@
+<portfolio-model model="@Kind.ToString().ToLowerInvariant()"
+                 label="@Label"
+                 config="@ConfigJson"
+                 style="height: @Height"
+                 @attributes="AdditionalAttributes"></portfolio-model>
+
+@code {
+    static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
+
+    /// <summary>Which model to show.</summary>
+    [Parameter, EditorRequired] public Model3DKind Kind { get; set; }
+
+    /// <summary>Any CSS height. The width fills the parent.</summary>
+    [Parameter] public string Height { get; set; } = "460px";
+
+    /// <summary>Badge text in the top-left corner. Empty string hides it; null shows the default.</summary>
+    [Parameter] public string? Label { get; set; }
+
+    /// <summary>The options record matching <see cref="Kind"/>: TerminalOptions, RackOptions, GlobeOptions, RepoOptions, ApiOptions, CSharpOptions or HomelabOptions.</summary>
+    [Parameter] public object? Options { get; set; }
+
+    /// <summary>Extra HTML attributes such as class or id.</summary>
+    [Parameter(CaptureUnmatchedValues = true)] public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+
+    string? ConfigJson => Options is null ? null : JsonSerializer.Serialize(Options, Options.GetType(), JsonOptions);
+}
