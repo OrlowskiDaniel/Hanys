@@ -12,6 +12,10 @@
             {
                 <span>Retry after @retryAfter s</span>
             }
+            @if (OnClose.HasDelegate)
+            {
+                <button class="dev-result-close" type="button" @onclick="OnClose" aria-label="Close response for GET @Request">✕ Close</button>
+            }
         </div>
         @if (!string.IsNullOrEmpty(result.Body))
         {
@@ -29,4 +33,7 @@
     [Parameter, EditorRequired] public string Request { get; set; } = "";
 
     [Parameter] public ApiResult? Result { get; set; }
+
+    /// <summary>Called when the visitor closes the response. No close button without it.</summary>
+    [Parameter] public EventCallback OnClose { get; set; }
 }

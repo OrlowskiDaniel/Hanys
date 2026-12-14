@@ -59,7 +59,7 @@
                     </button>
                 </div>
                 <p>@endpoint.Summary</p>
-                <ApiResultView Request="@example" Result="@_results.GetValueOrDefault(example)" />
+                <ApiResultView Request="@example" Result="@_results.GetValueOrDefault(example)" OnClose="() => CloseResult(example)" />
             </li>
         }
     </ul>
@@ -78,7 +78,8 @@
         </div>
         @foreach (var error in _errors.Where(error => _results.ContainsKey(error.Example)))
         {
-            <ApiResultView Request="@error.Example" Result="@_results[error.Example]" />
+            var example = error.Example;
+            <ApiResultView Request="@example" Result="@_results[example]" OnClose="() => CloseResult(example)" />
         }
     </div>
 </section>
@@ -202,6 +203,8 @@
             _pending.Remove(path);
         }
     }
+
+    private void CloseResult(string path) => _results.Remove(path);
 
     private void SelectSample(string id)
     {

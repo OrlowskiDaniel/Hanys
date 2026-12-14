@@ -77,6 +77,24 @@ public sealed class DevelopersTests : BunitContext
     }
 
     [Fact]
+    public void A_response_can_be_closed()
+    {
+        JSInterop.Setup<ApiResult>("hanysApi.send", "/api/v1/status").SetResult(Answer(200));
+        JSInterop.Setup<ApiResult>("hanysApi.send", "/api/v1/status?verbose=true").SetResult(Answer(400));
+        var page = Render<Developers>();
+
+        page.Find("button[aria-label='Send GET /api/v1/status']").Click();
+        page.FindAll(".dev-error-buttons button").Single(button => button.TextContent.Contains("Unknown parameter")).Click();
+        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll(".dev-result").Count));
+
+        page.Find("button[aria-label='Close response for GET /api/v1/status']").Click();
+        Assert.Single(page.FindAll(".dev-result"));
+        page.Find("button[aria-label='Close response for GET /api/v1/status?verbose=true']").Click();
+
+        Assert.Empty(page.FindAll(".dev-result"));
+    }
+
+    [Fact]
     public void A_long_answer_links_to_the_full_response()
     {
         JSInterop.Setup<ApiResult>("hanysApi.send", "/api/v1/repositories").SetResult(Answer(200) with { Truncated = true });
