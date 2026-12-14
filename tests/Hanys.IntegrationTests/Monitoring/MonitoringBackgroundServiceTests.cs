@@ -18,7 +18,7 @@ public sealed class MonitoringBackgroundServiceTests : IAsyncLifetime
 {
     private static readonly TimeSpan Interval = TimeSpan.FromSeconds(15);
 
-    private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 11, 29, 12, 0, 0, TimeSpan.Zero));
+    private readonly TimerCountingTimeProvider _time = new(new DateTimeOffset(2026, 11, 29, 12, 0, 0, TimeSpan.Zero));
     private readonly ScriptedMonitoringService _monitoring = new();
     private ServiceProvider _services = null!;
     private MonitoringBackgroundService _service = null!;
@@ -65,6 +65,16 @@ public sealed class MonitoringBackgroundServiceTests : IAsyncLifetime
         }
     }
 
+    /// <summary>
+    /// Waits until poll number <paramref name="polls"/> has finished and the loop is parked in the
+    /// delay before the next one. The loop publishes a poll's result first and creates the delay's
+    /// timer after, so from here the state is final, and advancing the clock reaches that timer.
+    /// Waiting on the call count instead races both: the state may not be published yet, and a
+    /// timer created after an advance starts from the advanced time, so the next poll comes late.
+    /// </summary>
+    private Task WaitForPollAsync(int polls, string what) =>
+        WaitUntilAsync(() => _time.TimersCreated >= polls, what);
+
     /// <summary>Gives the loop a moment to (wrongly) run, so "nothing happened" can be asserted.</summary>
     private static Task SettleAsync() => Task.Delay(100);
 
@@ -74,7 +84,8 @@ public sealed class MonitoringBackgroundServiceTests : IAsyncLifetime
         _monitoring.Host = call => ScriptedMonitoringService.HostAt(_time.GetUtcNow(), call);
 
         await _service.StartAsync(CancellationToken.None);
-        await WaitUntilAsync(() => _monitoring.Calls == 1, "first poll at start-up");
+        await WaitForPollAsync(1, "first poll at start-up");
+        Assert.Equal(1, _monitoring.Calls);
         Assert.Equal(MonitoringHealth.Healthy, _state.GetStatus().Health);
 
         _time.Advance(Interval - TimeSpan.FromSeconds(1));
@@ -82,7 +93,8 @@ public sealed class MonitoringBackgroundServiceTests : IAsyncLifetime
         Assert.Equal(1, _monitoring.Calls);
 
         _time.Advance(TimeSpan.FromSeconds(1));
-        await WaitUntilAsync(() => _monitoring.Calls == 2, "second poll after one interval");
+        await WaitForPollAsync(2, "second poll after one interval");
+        Assert.Equal(2, _monitoring.Calls);
     }
 
     [Fact]
@@ -90,21 +102,24 @@ public sealed class MonitoringBackgroundServiceTests : IAsyncLifetime
     {
         _monitoring.Down = true;
         await _service.StartAsync(CancellationToken.None);
-        await WaitUntilAsync(() => _monitoring.Calls == 1, "first poll");
+        await WaitForPollAsync(1, "first poll");
 
         // One failure: the next poll waits 30s, not 15s.
         _time.Advance(Interval);
         await SettleAsync();
         Assert.Equal(1, _monitoring.Calls);
         _time.Advance(Interval);
-        await WaitUntilAsync(() => _monitoring.Calls == 2, "poll after 30s back-off");
+        await WaitForPollAsync(2, "poll after 30s back-off");
+        Assert.Equal(2, _monitoring.Calls);
 
         // Prometheus is back: the poll after the 60s back-off succeeds, then normal pace resumes.
         _monitoring.Down = false;
         _time.Advance(TimeSpan.FromSeconds(60));
-        await WaitUntilAsync(() => _state.GetStatus().Health == MonitoringHealth.Healthy, "recovery");
+        await WaitForPollAsync(3, "recovery");
+        Assert.Equal(MonitoringHealth.Healthy, _state.GetStatus().Health);
         _time.Advance(Interval);
-        await WaitUntilAsync(() => _monitoring.Calls == 4, "normal interval after recovery");
+        await WaitForPollAsync(4, "normal interval after recovery");
+        Assert.Equal(4, _monitoring.Calls);
     }
 
     [Fact]
@@ -112,24 +127,43 @@ public sealed class MonitoringBackgroundServiceTests : IAsyncLifetime
     {
         _monitoring.Throw = new InvalidOperationException("bug in a poll");
         await _service.StartAsync(CancellationToken.None);
-        await WaitUntilAsync(() => _monitoring.Calls == 1, "crashing poll");
-        await WaitUntilAsync(() => _state.GetStatus().LastErrorCode == "monitoring.poll_failed", "failure recorded");
+        await WaitForPollAsync(1, "crashing poll");
+        Assert.Equal("monitoring.poll_failed", _state.GetStatus().LastErrorCode);
 
         _monitoring.Throw = null;
         _time.Advance(TimeSpan.FromSeconds(30));
-        await WaitUntilAsync(() => _state.GetStatus().Health == MonitoringHealth.Healthy, "next poll succeeds");
+        await WaitForPollAsync(2, "next poll after the 30s back-off");
+        Assert.Equal(MonitoringHealth.Healthy, _state.GetStatus().Health);
     }
 
     [Fact]
     public async Task Stops_promptly_while_waiting_for_the_next_poll()
     {
         await _service.StartAsync(CancellationToken.None);
-        await WaitUntilAsync(() => _monitoring.Calls == 1, "first poll");
+        await WaitForPollAsync(1, "first poll");
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
 
         await _service.StopAsync(CancellationToken.None);
 
         Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(1), $"took {stopwatch.Elapsed}");
         Assert.True(_service.ExecuteTask!.IsCompletedSuccessfully);
+    }
+
+    /// <summary>
+    /// A fake clock that counts the timers created on it. Only the polling loop runs on this
+    /// clock here, and it creates one timer (its Task.Delay) after each poll.
+    /// </summary>
+    private sealed class TimerCountingTimeProvider(DateTimeOffset start) : FakeTimeProvider(start)
+    {
+        private int _timersCreated;
+
+        public int TimersCreated => Volatile.Read(ref _timersCreated);
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var timer = base.CreateTimer(callback, state, dueTime, period);
+            Interlocked.Increment(ref _timersCreated);
+            return timer;
+        }
     }
 }
