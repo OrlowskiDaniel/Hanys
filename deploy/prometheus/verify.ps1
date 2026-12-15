@@ -21,7 +21,7 @@ param(
     [string] $ExpectedVersion,
     [string] $ExpectedRetentionTime = '30d',
     [string] $ExpectedRetentionSize = '5GB',
-    [string] $GrafanaUrl = 'http://localhost:3002'
+    [string] $GrafanaUrl = 'http://localhost:3003'
 )
 
 $ErrorActionPreference = 'Stop'

@@ -5,6 +5,15 @@
 .idea/
 .vscode/
 
+# Not needed to build the images (they only copy src/ and Directory.Build.props).
+# Keeping them out makes the build context small and keeps notes out of image layers.
+claude-docs/
+tests/
+docs/
+deploy/
+scripts/
+coverage.runsettings
+
 # Build output
 **/bin/
 **/obj/

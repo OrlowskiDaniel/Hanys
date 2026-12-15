@@ -1,3 +1,14 @@
+# Hanys: the app, its database, and the monitoring stack.
+#
+# Run from deploy/. Which files and services are used is set in deploy/.env (see .env.example):
+#   - Infrastructure only (the default; for "dotnet run" on a dev machine):  docker compose up -d
+#   - Everything in containers:  set COMPOSE_PROFILES=app (and management for the agent),
+#     then  docker compose up -d --build
+#   - Production (homelab): also set COMPOSE_FILE to add docker-compose.prod.yml.
+#
+# Networks (defined at the bottom) keep each part to the services it needs. Only "edge" and
+# "ops" can reach the outside world; the rest are internal.
+
 services:
 
   postgres:
@@ -9,14 +20,23 @@ services:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     ports:
+      # Localhost only: for "dotnet run", EF Core migrations and psql (over an SSH tunnel on the
+      # homelab). The containerized app uses the internal "data" network instead.
       - "127.0.0.1:15432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    networks:
+      - data
+      - ops
+    # Time for a clean shutdown (a checkpoint) before Docker kills it.
+    stop_grace_period: 30s
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 10s
       timeout: 5s
       retries: 5
+      # A first start initializes the database, which takes longer than a normal start.
+      start_period: 30s
 
   prometheus:
     # Pinned for reproducible deployments. Upgrade deliberately and re-run deploy/prometheus/verify.ps1.
@@ -37,12 +57,18 @@ services:
       - ./prometheus/rules:/etc/prometheus/rules:ro
       - ./prometheus/targets:/etc/prometheus/targets:ro
       - prometheus_data:/prometheus
+    networks:
+      - monitoring  # queried by Grafana and the web app
+      - scrape      # scrapes the exporters
+      # Not internal: publishes the localhost port, and lets the optional windows job reach the host.
+      - ops
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://localhost:9090/-/ready"]
       interval: 15s
       timeout: 5s
       retries: 5
       start_period: 15s
+
   node-exporter:
     # Host metrics: CPU, memory, filesystems, uptime. Pinned; see deploy/prometheus/verify.ps1 after upgrades.
     image: prom/node-exporter:v1.12.1
@@ -67,6 +93,8 @@ services:
     # Not published to the host: only Prometheus reaches it, over the Compose network.
     expose:
       - "9100"
+    networks:
+      - scrape
     # Least privilege. It only reads files and serves HTTP as the unprivileged 'nobody' user.
     read_only: true
     cap_drop:
@@ -80,6 +108,7 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
+
   cadvisor:
     # Per-container CPU, memory and network metrics. Pinned; re-run deploy/prometheus/verify.ps1 after upgrades.
     image: ghcr.io/google/cadvisor:v0.60.6
@@ -114,6 +143,8 @@ services:
     # Not published to the host: only Prometheus reaches it, over the Compose network.
     expose:
       - "8080"
+    networks:
+      - scrape
     security_opt:
       - no-new-privileges:true
 
@@ -136,13 +167,16 @@ services:
       # Open straight onto the provisioned infrastructure dashboard.
       GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/infrastructure.json
     ports:
-      # 3002, not 3001: Uptime Kuma conventionally uses 3001, and Homepage uses 3000.
-      - "127.0.0.1:3002:3000"
+      # 3003: 3000-3002 are commonly taken by other self-hosted dashboards (Homepage, Uptime Kuma, AdGuard).
+      - "127.0.0.1:3003:3000"
     volumes:
       - grafana_data:/var/lib/grafana
       # Data source and dashboards as code (deploy/grafana). Read-only: the files are the source of truth.
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
       - ./grafana/dashboards:/etc/grafana/dashboards:ro
+    networks:
+      - monitoring
+      - ops
     depends_on:
       prometheus:
         condition: service_healthy
@@ -153,7 +187,165 @@ services:
       retries: 3
       start_period: 30s
 
+  # ---------------------------------------------------------------------------------------------
+  # The application. In the "app" profile, so "docker compose up" alone still starts only the
+  # infrastructure for local development.
+
+  web:
+    build:
+      context: ..
+      dockerfile: src/Hanys.Web/Dockerfile
+    image: hanys-web:${HANYS_VERSION:-local}
+    container_name: hanys-web
+    profiles: [app]
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${HANYS_ENVIRONMENT:-Production}
+      # Avoid ; and = in the password: they would break this connection string.
+      ConnectionStrings__Hanys: Host=postgres;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}
+      # One app instance, so it can migrate the schema itself before it starts serving.
+      Database__ApplyMigrationsOnStartup: ${HANYS_APPLY_MIGRATIONS:-true}
+
+      # Inside the stack, services are reached by their Compose names, not 127.0.0.1.
+      Monitoring__Prometheus__BaseUrl: http://prometheus:9090
+      # These replace fields of the Services list in appsettings.json by position:
+      # 0 = prometheus, 1 = grafana, 2 = postgresql. Keep them in step if that list changes.
+      Monitoring__ServiceChecks__Services__0__Url: http://prometheus:9090/-/ready
+      Monitoring__ServiceChecks__Services__1__Url: http://grafana:3000/api/health
+      Monitoring__ServiceChecks__Services__2__Host: postgres
+      Monitoring__ServiceChecks__Services__2__Port: "5432"
+
+      # Admin sign-in and GitHub sync. Empty means off; see .env.example.
+      Authentication__GitHub__ClientId: ${GITHUB_OAUTH_CLIENT_ID:-}
+      Authentication__GitHub__ClientSecret: ${GITHUB_OAUTH_CLIENT_SECRET:-}
+      GitHub__Token: ${GITHUB_TOKEN:-}
+
+      # The management agent, switched on only when HANYS_AGENT_KEY is set (all three or none).
+      Management__Agent__BaseUrl: ${HANYS_AGENT_KEY:+http://agent:8080}
+      Management__Agent__KeyId: ${HANYS_AGENT_KEY:+web}
+      Management__Agent__Secret: ${HANYS_AGENT_KEY:-}
+    env_file:
+      # Settings that can't be given as an empty default, such as the admin allowlist
+      # (Admin__GitHubUserIds__0=<id>). Optional; see web.env.example.
+      - path: ./web.env
+        required: false
+    ports:
+      # Localhost only. The Cloudflare Tunnel (or a reverse proxy) is what makes it public.
+      - "127.0.0.1:${HANYS_WEB_PORT:-8081}:8080"
+    volumes:
+      # Data protection keys: without them every rebuild signs everyone out.
+      - web_keys:/app/keys
+    networks:
+      - edge        # published port, and outbound to GitHub
+      - data        # PostgreSQL
+      - monitoring  # Prometheus and Grafana (queries and health checks), not the exporters
+      - agent       # the management agent; never Docker itself
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # Nothing in the image needs to change at runtime; /tmp is for .NET's own scratch files.
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # The health check itself is defined in the Dockerfile (/health/live).
+
+  # The only service that can change containers. It reaches Docker through the socket proxy,
+  # never the socket itself, and only does what its allowlist below permits.
+  # See docs/management-agent.md.
+  agent:
+    build:
+      context: ..
+      dockerfile: src/Hanys.Agent/Dockerfile
+    image: hanys-agent:${HANYS_VERSION:-local}
+    container_name: hanys-agent
+    profiles: [management]
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${HANYS_ENVIRONMENT:-Production}
+      # Same value the web app signs with. The agent refuses to start without it.
+      Agent__Keys__web: ${HANYS_AGENT_KEY:-}
+      Agent__Docker__Endpoint: http://docker-socket-proxy:2375
+      # The allowlist: exact container names and what may be done to each. Anything else is refused.
+      Agent__Containers__hanys-prometheus__Operations__0: Inspect
+      Agent__Containers__hanys-prometheus__Operations__1: Restart
+      Agent__Containers__hanys-grafana__Operations__0: Inspect
+      Agent__Containers__hanys-grafana__Operations__1: Restart
+      Agent__Containers__hanys-node-exporter__Operations__0: Inspect
+      Agent__Containers__hanys-node-exporter__Operations__1: Restart
+      Agent__Containers__hanys-cadvisor__Operations__0: Inspect
+      Agent__Containers__hanys-cadvisor__Operations__1: Restart
+      # The database and the web app itself can be watched but not restarted from the browser.
+      Agent__Containers__hanys-postgres__Operations__0: Inspect
+      Agent__Containers__hanys-web__Operations__0: Inspect
+    # No published ports.
+    networks:
+      - agent
+      - docker-api
+    depends_on:
+      docker-socket-proxy:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  # Filters the Docker API down to container endpoints. Only the agent can reach it.
+  docker-socket-proxy:
+    image: tecnativa/docker-socket-proxy:v0.5.0
+    container_name: hanys-docker-socket-proxy
+    profiles: [management]
+    restart: unless-stopped
+    environment:
+      CONTAINERS: 1  # /containers/... only. Images, exec sessions, volumes, networks... stay off.
+      POST: 1        # needed for restart. This also lets other container POSTs through (create,
+                     # kill); the agent's allowlist is what narrows it to "restart these names".
+      EVENTS: 0      # on by default; the agent doesn't use it
+      PING: 1        # for the health check
+    volumes:
+      # SECURITY: root-equivalent on the host, like cAdvisor's mount. Never publish this service.
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - docker-api
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2375/_ping"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
 volumes:
+  # Persistent data. "docker compose down" keeps these; only "down -v" deletes them.
   postgres_data:
   prometheus_data:
   grafana_data:
+  web_keys:
+
+networks:
+  # The only network that faces outward: the app's published port and its calls to GitHub.
+  edge:
+  # Ports published on 127.0.0.1 for local tools and SSH tunnels. A published port needs a
+  # non-internal network, so PostgreSQL, Prometheus and Grafana join this one too.
+  ops:
+  # internal: true means no route out of the host and no published ports.
+  data:
+    internal: true
+  # Prometheus, Grafana and the web app.
+  monitoring:
+    internal: true
+  # Prometheus and the exporters. cAdvisor holds the Docker socket, so the web app is kept off this one.
+  scrape:
+    internal: true
+  # The web app and the agent, so the web app can ask for a restart but can't reach Docker.
+  agent:
+    internal: true
+  # The agent and the socket proxy. The web app is not on it.
+  docker-api:
+    internal: true
