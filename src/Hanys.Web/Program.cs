@@ -9,6 +9,7 @@ using Hanys.Web.Health;
 using Hanys.Web.Realtime;
 using Hanys.Web.Security;
 using Hanys.Web.Security.Authentication;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using System.Text.Json;
@@ -59,6 +60,17 @@ builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = ApiProblems.Customize);
 builder.Services.AddHanysApi();
 builder.Services.AddHanysAuthentication();
+
+// Keys that protect the sign-in and antiforgery cookies. By default they live in the user profile,
+// which a container loses on every rebuild, signing everyone out. The container image sets this
+// path and Compose mounts a volume on it. Not encrypted at rest: the volume must stay private.
+var dataProtectionKeysPath = builder.Configuration["DataProtection:KeysPath"];
+if (!string.IsNullOrWhiteSpace(dataProtectionKeysPath))
+{
+    builder.Services.AddDataProtection()
+        .SetApplicationName("Hanys")
+        .PersistKeysToFileSystem(new DirectoryInfo(dataProtectionKeysPath));
+}
 builder.Services.AddHealthChecks()
     .AddCheck("self", () => HealthCheckResult.Healthy(), tags: ["live", "ready"])
     .AddDbContextCheck<ApplicationDbContext>("database", tags: ["ready"])
