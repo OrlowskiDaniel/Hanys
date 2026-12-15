@@ -11,7 +11,7 @@ Hanys is a self-hosted developer portfolio and read-only homelab monitoring dash
 - Prometheus for metrics collection
 - Grafana for internal dashboards (provisioned as code)
 - SignalR for live dashboard updates
-- Docker Compose for local infrastructure
+- Docker and Docker Compose (multi-stage images, internal networks)
 - GitHub Actions for CI
 
 ## Repository layout
@@ -21,9 +21,12 @@ HomePulse/
 ├── .github/
 │   └── workflows/
 ├── deploy/
+│   ├── grafana/
 │   ├── prometheus/
 │   ├── .env.example
-│   └── docker-compose.yml
+│   ├── web.env.example
+│   ├── docker-compose.yml        # app + infrastructure
+│   └── docker-compose.prod.yml   # homelab overrides
 ├── docs/
 ├── src/
 ├── tests/
@@ -60,13 +63,13 @@ Current local port mappings:
 |---|---|
 | PostgreSQL | `localhost:15432` |
 | Prometheus | http://localhost:9090 |
-| Grafana | http://localhost:3002 |
+| Grafana | http://localhost:3003 |
 
 All of these are bound to `127.0.0.1`, so on a server they're only reachable from the server itself. To open them from another machine, use an SSH tunnel instead of publishing the ports:
 
 ```powershell
-ssh -L 3002:127.0.0.1:3002 -L 9090:127.0.0.1:9090 <user>@<server-ip>
-# then browse http://localhost:3002 (Grafana) and http://localhost:9090 (Prometheus) on your own machine
+ssh -L 3003:127.0.0.1:3003 -L 9090:127.0.0.1:9090 <user>@<server-ip>
+# then browse http://localhost:3003 (Grafana) and http://localhost:9090 (Prometheus) on your own machine
 ```
 
 These host ports can be changed in `deploy/docker-compose.yml`. PostgreSQL still listens on port `5432` inside its container; Grafana listens on `3000` inside its container.
@@ -172,7 +175,7 @@ The recording rules are in `deploy/prometheus/rules/containers.yml`, with unit t
 
 ### 4. Grafana (internal dashboards)
 
-Open http://localhost:3002 and sign in. It opens on the **Hanys infrastructure** dashboard. Nothing needs to be set up by hand, because the data source and dashboard are provisioned from files.
+Open http://localhost:3003 and sign in. It opens on the **Hanys infrastructure** dashboard. Nothing needs to be set up by hand, because the data source and dashboard are provisioned from files.
 
 | File | Purpose |
 |---|---|
@@ -212,6 +215,73 @@ Basic alerting rules are in `deploy/prometheus/rules/alerts.yml`, with unit test
 No Alertmanager is configured yet, so alerts are visible but not sent anywhere. Adding notifications (email or chat) means adding Alertmanager and an `alerting:` section to `prometheus.yml`.
 
 `verify.ps1` checks that every recording and alerting rule evaluates without errors. It lists firing alerts for information, without failing.
+
+## Running the app in containers
+
+`src/Hanys.Web/Dockerfile` and `src/Hanys.Agent/Dockerfile` are multi-stage builds. The first stage restores packages from the project files alone, so that layer stays cached until a `.csproj` changes. The second stage publishes in Release. The final image holds only the published app and the ASP.NET runtime (Alpine, about 225 MB for the web app), and runs as the unprivileged `app` user on port 8080. Build from the repository root, because the build needs the other projects:
+
+```powershell
+docker build -f src/Hanys.Web/Dockerfile -t hanys-web:local .
+```
+
+In `deploy/docker-compose.yml` the app services sit in Compose profiles, so a plain `docker compose up -d` still starts only the infrastructure for `dotnet run`:
+
+| Profile | Services |
+|---|---|
+| *(none)* | PostgreSQL, Prometheus, Node Exporter, cAdvisor, Grafana |
+| `app` | `web` (Hanys.Web), on `127.0.0.1:${HANYS_WEB_PORT}` (default 8081) |
+| `management` | `agent` (Hanys.Agent) and `docker-socket-proxy`. See [`docs/management-agent.md`](docs/management-agent.md). |
+
+To run everything in containers, set `COMPOSE_PROFILES=app` (or `app,management`) in `deploy/.env`, then:
+
+```powershell
+cd deploy
+docker compose up -d --build
+docker compose ps   # every service should become "healthy"
+```
+
+The web app applies pending migrations on start-up (`HANYS_APPLY_MIGRATIONS`). Inside the stack it reaches PostgreSQL, Prometheus and Grafana by their Compose names; `docker-compose.yml` sets those addresses, so `appsettings.json` keeps the `127.0.0.1` addresses for `dotnet run`. Plain `http://localhost:8081` serves the site, but forms (the admin area) need HTTPS because the antiforgery cookie is `Secure`-only. In production HTTPS comes from the tunnel in front of the app.
+
+> **The PostgreSQL password is fixed when the volume is created.** Changing `POSTGRES_PASSWORD` in `.env` later doesn't change it in the database. The app container builds its connection string from `.env`, so `.env` must still hold the password the volume was created with.
+
+### Environments
+
+| Setting | Development (Docker Desktop) | Production (homelab) |
+|---|---|---|
+| Compose files | `docker-compose.yml` | `+ docker-compose.prod.yml` (via `COMPOSE_FILE` in `.env`) |
+| `ASPNETCORE_ENVIRONMENT` | `HANYS_ENVIRONMENT` in `.env` | always `Production` |
+| Logs | unlimited | rotated, 3 x 10 MB per container |
+| Memory | unlimited | a ceiling per container |
+| Node Exporter mount | `ro` | `ro,rslave` (sees disks mounted later) |
+
+Secrets and per-machine values live in `deploy/.env` (from `.env.example`). `deploy/web.env` (from `web.env.example`) holds optional app settings that can't be left empty in the Compose file, such as the admin allowlist. Both files are ignored by Git. Run `docker compose config` to see the merged result.
+
+### Volumes
+
+| Volume | Holds |
+|---|---|
+| `postgres_data` | The database |
+| `prometheus_data` | Metrics (30 days / 5 GiB by default) |
+| `grafana_data` | Grafana's own database |
+| `web_keys` | ASP.NET data protection keys. Without it, every rebuild would sign everyone out. The keys are stored unencrypted, so the volume must stay private. |
+
+### Networks
+
+Each service joins only the networks it needs. Every network except `edge` and `ops` is `internal`: no route out of the host and no published ports.
+
+| Network | Members | Why |
+|---|---|---|
+| `edge` | web | The published app port, and outbound calls to GitHub |
+| `ops` | postgres, prometheus, grafana | Their `127.0.0.1` ports for local tools and SSH tunnels |
+| `data` | web, postgres | The database |
+| `monitoring` | web, prometheus, grafana | Metric queries and health checks |
+| `scrape` | prometheus, node-exporter, cadvisor | Scraping. cAdvisor mounts the Docker socket, so the web app is kept off this network. |
+| `agent` | web, agent | Signed management requests |
+| `docker-api` | agent, docker-socket-proxy | The filtered Docker API. The web app can't reach it. |
+
+### Health checks
+
+Every service has a Docker health check. The web image checks `/health/live`, not `/health/ready`, so "unhealthy" means the process itself isn't answering. A database outage shows in `/health/ready` and on the status page instead. The agent checks `/healthz`, and the socket proxy checks Docker's `/_ping`. `web` waits for PostgreSQL to be healthy, and `agent` waits for the proxy.
 
 ## Useful Docker commands
 

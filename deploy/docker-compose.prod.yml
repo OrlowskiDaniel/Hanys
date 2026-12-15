@@ -1,0 +1,60 @@
+# Production (homelab) overrides, layered on docker-compose.yml.
+#
+# Enable it in deploy/.env (see .env.example):
+#   COMPOSE_PATH_SEPARATOR=:
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml
+#   COMPOSE_PROFILES=app,management
+# Check the merged result with: docker compose config
+#
+# Only what differs from development lives here: log rotation, memory ceilings, and Linux-only
+# mount options. Ports, networks and security settings are the same everywhere.
+
+# Docker's default json-file log grows without limit. Cap each container at 3 x 10 MB.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  postgres:
+    logging: *logging
+    mem_limit: 1g
+
+  prometheus:
+    logging: *logging
+    mem_limit: 1g
+
+  node-exporter:
+    logging: *logging
+    mem_limit: 128m
+    volumes:
+      # rslave: filesystems mounted after start-up (USB backup disk, NFS) are seen too.
+      # Linux only, which is why it isn't in the base file (Docker Desktop rejects it).
+      - /:/host:ro,rslave
+
+  cadvisor:
+    logging: *logging
+    mem_limit: 256m
+
+  grafana:
+    logging: *logging
+    mem_limit: 512m
+
+  web:
+    logging: *logging
+    # Generous ceilings, so a leak is stopped before it starves the other stacks on the VM.
+    # Raise them if "docker stats" shows a service near its limit.
+    mem_limit: 768m
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+
+  agent:
+    logging: *logging
+    mem_limit: 256m
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+
+  docker-socket-proxy:
+    logging: *logging
+    mem_limit: 64m

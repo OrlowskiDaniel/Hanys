@@ -139,4 +139,6 @@ networks:
 - **Two internal networks:** the web app can reach the agent but not the proxy, and nothing in the agent setup is reachable from outside.
 - **No published ports** on the agent or the proxy.
 
-Not built yet: the agent's Dockerfile and the Compose entries above. They belong to the deployment phase.
+Built: `src/Hanys.Agent/Dockerfile`, and the `agent` and `docker-socket-proxy` services in `deploy/docker-compose.yml` (profile `management`, `tecnativa/docker-socket-proxy:v0.5.0`). That file is the source of truth; the layout above is the outline. The networks are named `agent` (web ↔ agent) and `docker-api` (agent ↔ proxy). The web app uses the key id `web`, and both sides read the secret from `HANYS_AGENT_KEY` in `deploy/.env`. With that variable empty, the web app leaves the feature off. The allowlist is set as `Agent__Containers__<name>__Operations__<n>` variables in the Compose file: the monitoring containers may be inspected and restarted, and `hanys-postgres` and `hanys-web` may only be inspected.
+
+The proxy's `POST: 1` lets every POST under `/containers` through, including creating containers and exec sessions. The agent never calls those, but the proxy alone wouldn't stop them.
