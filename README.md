@@ -4,7 +4,7 @@ Hanys is a self-hosted developer portfolio and read-only homelab monitoring dash
 
 > Work in progress. Features and architecture may change as the project develops.
 
-## Planned stack
+## Stack
 
 - .NET 10 / ASP.NET Core / Blazor
 - PostgreSQL and Entity Framework Core
@@ -17,7 +17,7 @@ Hanys is a self-hosted developer portfolio and read-only homelab monitoring dash
 ## Repository layout
 
 ```text
-HomePulse/
+hanys/
 ├── .github/
 │   └── workflows/
 ├── deploy/
@@ -28,6 +28,7 @@ HomePulse/
 │   ├── docker-compose.yml        # app + infrastructure
 │   └── docker-compose.prod.yml   # homelab overrides
 ├── docs/
+├── scripts/                  # test coverage helper
 ├── src/
 ├── tests/
 ├── .dockerignore
@@ -35,7 +36,7 @@ HomePulse/
 └── README.md
 ```
 
-The solution is `hanys.slnx`. `src/` contains the Blazor host and the Application, Domain, Infrastructure, and Contracts projects; `tests/` contains unit, integration, and architecture test projects.
+The solution is `hanys.slnx`. `src/` contains the Blazor host (`Hanys.Web`), the management agent (`Hanys.Agent`), and the Application, Domain, Infrastructure, and Contracts projects; `tests/` contains unit, integration, architecture, and agent test projects.
 
 ## Local infrastructure (Windows 11 + Docker Desktop)
 
@@ -118,6 +119,7 @@ docker compose -f deploy/docker-compose.yml up -d --no-deps prometheus
 ```
 
 The image is pinned (`prom/prometheus:v3.16.0`). To upgrade, change the tag on purpose and re-run `verify.ps1`.
+
 ### Host metrics (Node Exporter)
 
 Node Exporter (`prom/node-exporter:v1.12.1`) reports CPU, memory, disk and uptime for the machine running the Docker engine. It isn't published on a host port; only Prometheus reaches it, over the Compose network. It runs read-only as `nobody` with all Linux capabilities dropped, and gets a read-only view of the host filesystem.
@@ -311,7 +313,7 @@ dotnet test .\hanys.slnx
 
 Integration tests start PostgreSQL and Prometheus containers, so Docker must be running. Test layout, architecture rules, code analysis, formatting and coverage (`./scripts/test-coverage.ps1`) are described in [`docs/testing.md`](docs/testing.md).
 
-The Blazor portfolio is available at `/`, with About, Skills, Projects, Blog, and Contact pages. Its responsive navigation includes a dark/light theme toggle that follows the system preference by default and remembers the selection in browser storage. The UI currently uses project/roadmap content; live homelab metrics and contact forms are not connected yet.
+The Blazor portfolio is available at `/`, with About, Skills, Projects, Blog, Contact, Homelab (`/dashboard`), Topology, and API (`/developers`) pages, plus an admin area under `/admin`. Its responsive navigation includes a dark/light theme toggle that follows the system preference by default and remembers the selection in browser storage. There is no contact form yet.
 
 The ASP.NET Core host loads `appsettings.json`, the environment-specific `appsettings.{Environment}.json`, environment variables, and command-line arguments using the standard .NET configuration providers. Environment variables use double underscores for nested settings, for example `Logging__LogLevel__Default=Debug`. Do not put secrets in committed settings files.
 
@@ -369,7 +371,7 @@ Repository interfaces live in `Hanys.Application/Interfaces/Persistence`, and th
 
 ### Application services
 
-The presentation layer, meaning the future API endpoints and the Blazor pages, talks to these services only. It never touches repositories or entities directly.
+The presentation layer, meaning the API endpoints and the Blazor pages, talks to these services only. It never touches repositories or entities directly.
 
 | Service | Purpose |
 |---|---|
@@ -623,4 +625,4 @@ A read-only REST API. The full guide, with error codes, limits and examples, is 
 
 ## Project status
 
-Early setup / infrastructure phase. See the project issues or Kanban board for planned work.
+In active development. The portfolio, live homelab dashboard, topology view, public API and admin area work; see the project issues or Kanban board for planned work.
